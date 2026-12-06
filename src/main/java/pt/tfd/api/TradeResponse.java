@@ -1,8 +1,8 @@
 package pt.tfd.api;
 
 import java.math.BigDecimal;
-import pt.tfd.storage.Side;
-import pt.tfd.storage.TradeResult;
+import pt.tfd.domain.Side;
+import pt.tfd.domain.TradeResult;
 
 /** Resposta a uma escrita confirmada e elemento do histórico. */
 public record TradeResponse(

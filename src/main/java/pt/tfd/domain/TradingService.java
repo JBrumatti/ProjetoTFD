@@ -1,4 +1,4 @@
-package pt.tfd.storage;
+package pt.tfd.domain;
 
 import java.math.BigDecimal;
 import java.util.List;
@@ -6,6 +6,7 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import pt.tfd.ReplicaProperties;
+import pt.tfd.storage.Ledger;
 
 /**
  * Lógica da aplicação: valida e executa compras e vendas sobre as contas deste shard.

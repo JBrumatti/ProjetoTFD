@@ -1,4 +1,4 @@
-package pt.tfd.storage;
+package pt.tfd.domain;
 
 /**
  * O shard não pode aceitar o pedido de momento (sem primary válido ou sem duas réplicas

@@ -1,4 +1,4 @@
-package pt.tfd.storage;
+package pt.tfd.domain;
 
 import java.math.BigDecimal;
 
@@ -7,7 +7,7 @@ import java.math.BigDecimal;
  * uma repetição do mesmo pedido devolve exatamente este objeto (I6).
  *
  * <p>Contém tudo o que é preciso para aplicar a operação ao estado da conta
- * ({@link Ledger#commit(TradeResult)}), sem voltar a consultar o catálogo.
+ * ({@link pt.tfd.storage.Ledger#commit(TradeResult)}), sem voltar a consultar o catálogo.
  *
  * @param tradeId   identificador da operação, {@code <userId>-<n>} (n-ésima operação da conta)
  * @param requestId identificador do pedido do cliente

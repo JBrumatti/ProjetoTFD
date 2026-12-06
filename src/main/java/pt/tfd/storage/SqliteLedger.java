@@ -19,6 +19,11 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 import pt.tfd.ReplicaProperties;
+import pt.tfd.domain.Portfolio;
+import pt.tfd.domain.ShardMath;
+import pt.tfd.domain.Side;
+import pt.tfd.domain.TradeResult;
+import pt.tfd.domain.TradingDataProperties;
 
 /**
  * Ledger durável e local a uma réplica, guardado num ficheiro SQLite em {@code DATA_DIR}.

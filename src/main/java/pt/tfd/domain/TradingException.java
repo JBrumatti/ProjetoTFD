@@ -1,4 +1,4 @@
-package pt.tfd.storage;
+package pt.tfd.domain;
 
 /**
  * Pedido recusado pela aplicação. Cada subclasse corresponde a um erro distinto da API (I20).

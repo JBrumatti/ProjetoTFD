@@ -1,4 +1,4 @@
-package pt.tfd.storage;
+package pt.tfd.domain;
 
 /** Atribuição de contas a shards: {@code shardId = userId mod 2}. */
 public final class ShardMath {
