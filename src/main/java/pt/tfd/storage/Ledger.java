@@ -2,8 +2,8 @@ package pt.tfd.storage;
 
 import java.util.List;
 import java.util.Optional;
-import pt.tfd.domain.Portfolio;
-import pt.tfd.domain.TradeResult;
+import pt.tfd.domain.model.Portfolio;
+import pt.tfd.domain.model.TradeResult;
 
 /**
  * Estado das contas do shard: saldos, posições, histórico e resultados por {@code requestId}.

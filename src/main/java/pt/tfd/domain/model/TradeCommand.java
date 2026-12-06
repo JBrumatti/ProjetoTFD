@@ -1,4 +1,4 @@
-package pt.tfd.domain;
+package pt.tfd.domain.model;
 
 import java.util.Locale;
 import java.util.Objects;

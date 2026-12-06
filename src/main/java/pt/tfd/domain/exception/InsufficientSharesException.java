@@ -1,4 +1,4 @@
-package pt.tfd.domain;
+package pt.tfd.domain.exception;
 
 /** Venda de mais ações do que as detidas (I5). */
 public class InsufficientSharesException extends TradingException {

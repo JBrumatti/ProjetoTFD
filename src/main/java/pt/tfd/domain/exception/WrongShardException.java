@@ -1,4 +1,4 @@
-package pt.tfd.domain;
+package pt.tfd.domain.exception;
 
 /**
  * A conta pertence ao outro shard. Provisório: quando houver encaminhamento, o pedido passa a

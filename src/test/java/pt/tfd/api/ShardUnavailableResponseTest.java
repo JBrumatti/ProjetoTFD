@@ -13,7 +13,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
-import pt.tfd.domain.ShardUnavailableException;
+import pt.tfd.domain.exception.ShardUnavailableException;
 import pt.tfd.domain.TradingService;
 
 /** O 503 (I14, I20) ainda não é produzido por nenhuma camada; verifica-se a tradução para HTTP. */
