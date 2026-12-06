@@ -16,7 +16,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
 /** API completa sobre uma réplica do shard 0, com os dados de {@code application.yml}. */
-@SpringBootTest(properties = {"tfd.replica.shard-id=0", "tfd.replica.data-dir=target/test-data"})
+@SpringBootTest(properties = {
+        "tfd.replica.shard-id=0",
+        "tfd.replica.data-dir=target/test-data/${random.uuid}"
+})
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class TradingControllerTest {

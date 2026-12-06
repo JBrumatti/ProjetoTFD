@@ -9,29 +9,19 @@ import java.util.Optional;
 import java.util.TreeMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.stereotype.Component;
-import pt.tfd.ReplicaProperties;
 
 /**
- * Implementação <b>provisória e volátil</b> do {@link Ledger}, para desenvolver a API.
+ * Implementação volátil de apoio aos testes unitários, não usada pela aplicação.
  *
- * <p>Não cumpre I1: o estado perde-se quando o processo termina. Será substituída pela
- * implementação sobre o armazenamento local persistente quando o grupo o escolher.
- * Carrega, no arranque, as contas pré-definidas que pertencem ao shard desta réplica.
+ * <p>Não cumpre I1: o estado perde-se quando o processo termina. A aplicação usa
+ * {@link SqliteLedger} para guardar o estado no volume local da réplica.
  */
-@Component
 public class InMemoryLedger implements Ledger {
 
     private static final Logger log = LoggerFactory.getLogger(InMemoryLedger.class);
 
     private final Map<Long, AccountState> accounts = new HashMap<>();
     private long lastSequence;
-
-    @Autowired
-    public InMemoryLedger(ReplicaProperties replica, TradingDataProperties data) {
-        this(replica.shardId(), data.accounts());
-    }
 
     /** Cria o estado com as contas de {@code seeds} cujo shard é {@code shardId}. */
     public InMemoryLedger(int shardId, List<TradingDataProperties.AccountSeed> seeds) {

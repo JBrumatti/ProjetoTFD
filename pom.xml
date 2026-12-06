@@ -65,8 +65,12 @@
             </exclusions>
         </dependency>
 
-        <!-- O armazenamento local por réplica ainda não está escolhido: a dependência
-             entra quando o grupo decidir. Nada de bases de dados partilhadas. -->
+        <!-- Cada réplica usa o seu próprio ficheiro SQLite dentro do volume local. -->
+        <dependency>
+            <groupId>org.xerial</groupId>
+            <artifactId>sqlite-jdbc</artifactId>
+            <version>3.54.1.0</version>
+        </dependency>
 
         <!-- Testes: JUnit 5, Mockito, AssertJ, MockMvc -->
         <dependency>
