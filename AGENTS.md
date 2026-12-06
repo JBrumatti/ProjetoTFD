@@ -32,6 +32,8 @@ Skills genéricas copiadas do [ECC](https://github.com/affaan-m/ECC) (licença M
 | `springboot-patterns` | API REST, controllers, serviços, tratamento de erros |
 | `springboot-tdd` | Escrever testes (JUnit 5, Mockito, MockMvc) |
 | `java-coding-standards` | Estilo e convenções de Java |
+| `api-design` | Códigos HTTP e formato das respostas de erro da API REST |
+| `docker-patterns` | Rever ou alterar o `Dockerfile` e o `docker-compose.yml` |
 
 ### Quando as skills do ECC entram em conflito com o projeto
 
@@ -49,6 +51,15 @@ sempre as regras deste ficheiro, `docs/invariants.md` e as skills do projeto. Em
   armazenamento escolhido o justificar.
 - **A cobertura de 80%** é uma referência, não um requisito. Os testes de cenários de falha
   são mais importantes do que a percentagem.
+- **A API REST é a da tabela acima** (`/users/{id}/buy`, etc.). Não mudar os caminhos nem
+  acrescentar versões, paginação ou rate limiting por causa da `api-design`. A idempotência
+  faz-se com o `requestId` do pedido, não com um cabeçalho `Idempotency-Key`.
+- **Um 503 (shard indisponível) não prova que o primary falhou**: o cliente pode repetir com
+  o mesmo `requestId`.
+- **Sem reinício automático das réplicas** (`restart: always` ou `unless-stopped`). As falhas
+  são provocadas e recuperadas à mão nas demonstrações (`scripts/falhas.sh`).
+- **Um volume por réplica**, nunca partilhado entre réplicas. A porta de replicação não é
+  exposta ao host.
 - As skills do ECC são copiadas sem alterações, para se poderem atualizar. Não as editem: as
   adaptações ao projeto ficam neste ficheiro.
 
@@ -102,6 +113,9 @@ bem-sucedida devolve o identificador da operação, o preço aplicado e o saldo 
 - Ao concluir uma alteração que toque nas invariantes, indica **quais** estão em jogo
   (pelo identificador, ex.: `I5`) e como o código as respeita.
 - Não faças commit, push nem merge sem pedido explícito.
+- **Nunca faças commit nem push na `main`.** Antes de alterar ficheiros, cria uma branch a
+  partir da `main` atualizada, com o nome e as mensagens de commit de `CONTRIBUTING.md`
+  (ex.: `feat/fifo-urb`, `fix(replication): ...`). A `main` só muda por pull request.
 
 ## Perguntas sobre o projeto
 
