@@ -8,10 +8,12 @@
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /build
 # Copiar o pom primeiro: as dependências ficam em cache enquanto o pom não mudar.
+# A cache do ~/.m2 é partilhada entre builds, por isso acrescentar uma dependência ao
+# pom só descarrega essa dependência e não todas outra vez.
 COPY pom.xml .
-RUN mvn -q -B dependency:go-offline
+RUN --mount=type=cache,target=/root/.m2 mvn -q -B dependency:go-offline
 COPY src ./src
-RUN mvn -q -B package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 mvn -q -B package -DskipTests
 
 # ---- Fase 2: executar ----
 FROM eclipse-temurin:21-jre

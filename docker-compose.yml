@@ -7,6 +7,13 @@
 #   docker compose down              parar (os volumes mantêm-se)
 #   docker compose down -v           parar e apagar os dados
 #
+# Para trabalhar na API basta uma réplica (arranca também os 3 ZooKeeper):
+#   docker compose up -d --build shard0-r1
+#   docker compose watch shard0-r1   reconstrói e reinicia a réplica sempre que
+#                                    src/ ou o pom.xml mudam (Ctrl+C para sair)
+#   Swagger UI: http://localhost:8001/swagger-ui.html
+# Testes sem Java nem Maven instalados: scripts/mvn.sh test (ou scripts\mvn.ps1 test).
+#
 # Portas no host (API REST):
 #   shard 0: 8001 (r1), 8002 (r2), 8003 (r3)
 #   shard 1: 8011 (r1), 8012 (r2), 8013 (r3)
@@ -35,6 +42,11 @@ x-replica: &replica
   # nos cenários de falha.
   restart: "no"
   depends_on: [zk1, zk2, zk3]
+  # Usado só por "docker compose watch": reconstrói a imagem quando o código muda.
+  develop:
+    watch:
+      - { action: rebuild, path: ./src }
+      - { action: rebuild, path: ./pom.xml }
   healthcheck:
     test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
     interval: 5s
