@@ -2,6 +2,8 @@ package pt.tfd.storage;
 
 import java.util.List;
 import java.util.Optional;
+import pt.tfd.domain.Portfolio;
+import pt.tfd.domain.TradeResult;
 
 /**
  * Estado das contas do shard: saldos, posições, histórico e resultados por {@code requestId}.
@@ -14,7 +16,7 @@ import java.util.Optional;
  *       disco (quando houver uma implementação persistente);</li>
  *   <li><b>I3</b>: cada {@code commit} recebe o número de sequência seguinte do shard.</li>
  * </ul>
- * As chamadas são feitas em série pelo {@link TradingService}.
+ * As chamadas são feitas em série pelo {@link pt.tfd.domain.TradingService}.
  */
 public interface Ledger {
 

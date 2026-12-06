@@ -6,6 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.math.BigDecimal;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import pt.tfd.domain.Side;
+import pt.tfd.domain.TradeResult;
+import pt.tfd.domain.TradingDataProperties;
 
 class InMemoryLedgerTest {
 

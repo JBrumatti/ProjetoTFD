@@ -1,4 +1,4 @@
-package pt.tfd.storage;
+package pt.tfd.domain;
 
 /** {@code requestId} já registado na conta com parâmetros diferentes (I7). */
 public class RequestIdConflictException extends TradingException {

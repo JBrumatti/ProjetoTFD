@@ -8,9 +8,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import pt.tfd.storage.Side;
-import pt.tfd.storage.TradeCommand;
-import pt.tfd.storage.TradingService;
+import pt.tfd.domain.Side;
+import pt.tfd.domain.TradeCommand;
+import pt.tfd.domain.TradingService;
 
 /**
  * API REST de compra e venda. Os erros são traduzidos em {@link ApiExceptionHandler}.

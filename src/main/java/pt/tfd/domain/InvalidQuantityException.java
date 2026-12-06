@@ -1,4 +1,4 @@
-package pt.tfd.storage;
+package pt.tfd.domain;
 
 public class InvalidQuantityException extends TradingException {
 

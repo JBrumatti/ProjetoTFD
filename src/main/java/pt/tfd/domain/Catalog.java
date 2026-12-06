@@ -1,4 +1,4 @@
-package pt.tfd.storage;
+package pt.tfd.domain;
 
 import java.math.BigDecimal;
 import java.util.Locale;
