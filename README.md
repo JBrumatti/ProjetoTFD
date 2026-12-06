@@ -1,6 +1,6 @@
-# Simulador de ações replicado (TFD 2026/27, Grupo 5)
+# Projeto de TFD 2026/27 (Grupo 5)
 
-Simulador de compra e venda de ações sobre uma base de dados particionada e replicada.
+Sistema de compra e venda de ações sobre uma base de dados particionada e replicada.
 Há 2 shards (`shardId = userId mod 2`), cada um com 3 réplicas (1 primary e 2 backups),
 e um ensemble ZooKeeper de 3 instâncias usado só para coordenação.
 
