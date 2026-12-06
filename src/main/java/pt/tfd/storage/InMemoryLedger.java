@@ -86,6 +86,14 @@ public class InMemoryLedger implements Ledger {
         long newQuantity = result.side() == Side.BUY
                 ? Math.addExact(current, result.quantity())
                 : current - result.quantity();
+        BigDecimal expectedTotal = result.price().multiply(BigDecimal.valueOf(result.quantity()));
+        BigDecimal expectedBalance = result.side() == Side.BUY
+                ? account.balance.subtract(result.total())
+                : account.balance.add(result.total());
+        if (expectedTotal.compareTo(result.total()) != 0 || expectedBalance.compareTo(result.balance()) != 0) {
+            throw new IllegalStateException("Operação incoerente com o estado da conta (saldo "
+                    + account.balance.toPlainString() + "): " + result);
+        }
         if (newQuantity < 0 || result.balance().signum() < 0) {
             throw new IllegalStateException("Saldo ou posição negativos (I5): " + result);
         }

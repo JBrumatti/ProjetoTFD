@@ -49,8 +49,40 @@ class InMemoryLedgerTest {
     @Test
     void commitRefusesNegativeBalance() { // I5
         InMemoryLedger ledger = new InMemoryLedger(1, SEEDS);
-        assertThatThrownBy(() -> ledger.commit(result(1, Side.BUY, 1, "-1", "r1")))
+        assertThatThrownBy(() -> ledger.commit(result(1, Side.BUY, 11, "-1", "r1")))
                 .isInstanceOf(IllegalStateException.class);
+        assertUnchanged(ledger);
+    }
+
+    @Test
+    void commitRefusesResultComputedOnStaleBalance() { // I4, I8
+        InMemoryLedger ledger = new InMemoryLedger(1, SEEDS);
+        ledger.commit(result(1, Side.BUY, 6, "4", "r1"));
+
+        // Calculada sobre o saldo antigo (10): o saldo certo seria 4 - 6 = -2.
+        assertThatThrownBy(() -> ledger.commit(result(1, Side.BUY, 6, "4", "r2")))
+                .isInstanceOf(IllegalStateException.class);
+        assertThat(ledger.portfolio(1).orElseThrow().balance()).isEqualByComparingTo("4");
+        assertThat(ledger.portfolio(1).orElseThrow().positions()).containsEntry("ACME", 6L);
+        assertThat(ledger.lastSequence()).isEqualTo(1);
+    }
+
+    @Test
+    void commitRefusesWrongTotal() {
+        InMemoryLedger ledger = new InMemoryLedger(1, SEEDS);
+        TradeResult bad = new TradeResult("1-1", "r1", 1, Side.BUY, "ACME", 2,
+                BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("9"));
+
+        assertThatThrownBy(() -> ledger.commit(bad)).isInstanceOf(IllegalStateException.class);
+        assertUnchanged(ledger);
+    }
+
+    private static void assertUnchanged(InMemoryLedger ledger) {
+        assertThat(ledger.portfolio(1).orElseThrow().balance()).isEqualByComparingTo("10");
+        assertThat(ledger.portfolio(1).orElseThrow().positions()).isEmpty();
+        assertThat(ledger.trades(1)).isEmpty();
+        assertThat(ledger.findByRequestId(1, "r1")).isEmpty();
+        assertThat(ledger.lastSequence()).isZero();
     }
 
     @Test

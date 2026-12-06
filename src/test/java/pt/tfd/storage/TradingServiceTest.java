@@ -158,10 +158,12 @@ class TradingServiceTest {
     @Test
     void writesGetConsecutiveSequenceNumbers() { // I3
         service.execute(buy("ACME", 1, "r1"));
+        assertThat(ledger.lastSequence()).isEqualTo(1);
         service.execute(buy("GLOBEX", 1, "r2"));
+        assertThat(ledger.lastSequence()).isEqualTo(2);
         service.execute(sell("ACME", 1, "r3"));
-
         assertThat(ledger.lastSequence()).isEqualTo(3);
+        assertThat(service.trades(ACCOUNT)).extracting(TradeResult::requestId).containsExactly("r1", "r2", "r3");
     }
 
     @Test

@@ -34,8 +34,14 @@ public interface Ledger {
      * Aplica a operação ao estado da conta e guarda o resultado pelo seu {@code requestId},
      * atomicamente (I2). Devolve o número de sequência atribuído (I3).
      *
-     * @throws IllegalStateException se a operação deixasse saldo ou posição negativos (I5),
-     *                               ou se o {@code requestId} já estiver registado (I6)
+     * <p>O saldo em {@code result} tem de ser o saldo atual mais ou menos {@code total}: uma
+     * operação calculada sobre um estado diferente é recusada em vez de aplicada. Numa réplica,
+     * esta exceção indica divergência (I4) e tem de parar a aplicação do log: nunca pode ser
+     * ignorada nem fazer saltar a entrada.
+     *
+     * @throws IllegalStateException se a operação deixasse saldo ou posição negativos (I5), se o
+     *                               {@code requestId} já estiver registado (I6) ou se a operação
+     *                               for incoerente com o estado da conta
      */
     long commit(TradeResult result);
 

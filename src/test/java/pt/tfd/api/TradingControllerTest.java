@@ -115,6 +115,13 @@ class TradingControllerTest {
         write("buy", 42, "{\"symbol\": \"ACME\", \"quantity\": \"x\", \"requestId\": \"r\"}")
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        write("buy", 42, "{\"symbol\": \"ACME\", \"quantity\": 1.9, \"requestId\": \"r\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        write("buy", 42, "{\"symbol\": \"ACME\", \"quantity\": \"5\", \"requestId\": \"r\"}")
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+        mvc.perform(get("/users/42/portfolio")).andExpect(jsonPath("$.balance").value(1000.00));
         mvc.perform(get("/users/abc/portfolio"))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
