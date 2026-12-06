@@ -12,15 +12,15 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
-import pt.tfd.domain.AccountNotFoundException;
-import pt.tfd.domain.InsufficientFundsException;
-import pt.tfd.domain.InsufficientSharesException;
-import pt.tfd.domain.InvalidQuantityException;
-import pt.tfd.domain.RequestIdConflictException;
-import pt.tfd.domain.ShardUnavailableException;
-import pt.tfd.domain.TradingException;
-import pt.tfd.domain.UnknownSymbolException;
-import pt.tfd.domain.WrongShardException;
+import pt.tfd.domain.exception.AccountNotFoundException;
+import pt.tfd.domain.exception.InsufficientFundsException;
+import pt.tfd.domain.exception.InsufficientSharesException;
+import pt.tfd.domain.exception.InvalidQuantityException;
+import pt.tfd.domain.exception.RequestIdConflictException;
+import pt.tfd.domain.exception.ShardUnavailableException;
+import pt.tfd.domain.exception.TradingException;
+import pt.tfd.domain.exception.UnknownSymbolException;
+import pt.tfd.domain.exception.WrongShardException;
 
 /**
  * Traduz as recusas em respostas HTTP distintas (I20), no formato Problem Details (RFC 9457)

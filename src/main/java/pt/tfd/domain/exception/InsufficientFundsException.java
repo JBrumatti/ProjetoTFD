@@ -1,4 +1,4 @@
-package pt.tfd.domain;
+package pt.tfd.domain.exception;
 
 import java.math.BigDecimal;
 

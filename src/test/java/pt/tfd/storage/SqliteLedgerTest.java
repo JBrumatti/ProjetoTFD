@@ -13,9 +13,9 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import pt.tfd.ReplicaProperties;
 import pt.tfd.domain.Catalog;
-import pt.tfd.domain.Side;
-import pt.tfd.domain.TradeCommand;
-import pt.tfd.domain.TradeResult;
+import pt.tfd.domain.model.Side;
+import pt.tfd.domain.model.TradeCommand;
+import pt.tfd.domain.model.TradeResult;
 import pt.tfd.domain.TradingDataProperties;
 import pt.tfd.domain.TradingService;
 

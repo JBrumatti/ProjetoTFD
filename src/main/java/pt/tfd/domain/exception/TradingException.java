@@ -1,4 +1,4 @@
-package pt.tfd.domain;
+package pt.tfd.domain.exception;
 
 /**
  * Pedido recusado pela aplicação. Cada subclasse corresponde a um erro distinto da API (I20).

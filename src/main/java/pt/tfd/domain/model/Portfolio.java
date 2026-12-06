@@ -1,4 +1,4 @@
-package pt.tfd.domain;
+package pt.tfd.domain.model;
 
 import java.math.BigDecimal;
 import java.util.Map;

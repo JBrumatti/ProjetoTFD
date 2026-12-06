@@ -6,6 +6,16 @@ import java.util.concurrent.locks.ReentrantLock;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import pt.tfd.ReplicaProperties;
+import pt.tfd.domain.exception.AccountNotFoundException;
+import pt.tfd.domain.exception.InsufficientFundsException;
+import pt.tfd.domain.exception.InsufficientSharesException;
+import pt.tfd.domain.exception.InvalidQuantityException;
+import pt.tfd.domain.exception.RequestIdConflictException;
+import pt.tfd.domain.exception.UnknownSymbolException;
+import pt.tfd.domain.exception.WrongShardException;
+import pt.tfd.domain.model.Portfolio;
+import pt.tfd.domain.model.TradeCommand;
+import pt.tfd.domain.model.TradeResult;
 import pt.tfd.storage.Ledger;
 
 /**
