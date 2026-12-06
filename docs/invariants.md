@@ -126,3 +126,30 @@ Os agentes não devem decidir estes pontos sozinhos.
    recomeçam a cada época? Como se distingue a entrada 7 da época 7 da entrada 7 da época 8?
 4. **Hipótese do prefixo.** O relatório assume que o log da réplica atrasada é um
    prefixo do outro. Como é verificado, e o que acontece se não for?
+5. **Onde corre o encaminhamento e como deixa de ser ponto único de falha?** O relatório
+   diz que "a API encaminha o pedido para o primary", mas não diz onde corre o
+   encaminhamento nem quantas instâncias há. Se houver uma única instância, é um ponto
+   único de falha: se parar, nenhum shard é acessível, embora as réplicas estejam bem.
+   - **Proposta (por decidir): Active-Active, com cada réplica como ponto de entrada.**
+     Qualquer réplica aceita o pedido, calcula `shardId = userId mod 2`, consulta o
+     ZooKeeper e reencaminha-o para o primary desse shard (deixa de recusar com
+     `WrongShardException`). O cliente conhece a lista de endereços e, se um não
+     responder, repete o pedido noutro com o mesmo `requestId`.
+   - **Porque não Active-Passive:** o encaminhamento não guarda estado, por isso não há
+     nada a passar da instância ativa para a passiva. Active-Passive só acrescentaria uma
+     eleição e um tempo de failover, sem ganho.
+   - **Porque não um balanceador à frente (ex.: nginx):** passaria a ser ele o ponto
+     único de falha, a menos que o cliente também tenha uma lista de endereços.
+   - **Invariante proposta:**
+     **I21 — O encaminhamento não guarda estado nem decide a correção.** Pode haver
+     várias instâncias com visões diferentes, ou desatualizadas, de quem é o primary. Um
+     pedido enviado ao primary antigo é recusado por este (I9, I10, I11) e o cliente
+     repete-o. Uma instância que falhe a meio de um pedido não deixa efeito duplicado,
+     porque a repetição com o mesmo `requestId` devolve o resultado guardado (I6). Um
+     timeout ou um 503 no encaminhamento não prova que o primary falhou: o encaminhamento
+     não marca réplicas como falhadas nem provoca mudanças de líder.
+   - **Cenário de demonstração proposto:** enviar uma compra através de uma réplica,
+     parar essa réplica antes da resposta, repetir o pedido noutra com o mesmo
+     `requestId` e verificar que a compra só tem efeito uma vez (I6, I21). Parar uma
+     réplica de entrada do shard 0 e verificar que as contas dos dois shards continuam
+     acessíveis pelas restantes (I15, I21).
