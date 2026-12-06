@@ -17,6 +17,29 @@ tfd:
     peers: ${PEERS:}
     zookeeper: ${ZOOKEEPER:localhost:2181}
 
+  # Dados fixos (iguais em todas as réplicas). Cada réplica carrega só as contas do seu shard
+  # (userId mod 2). Dinheiro fictício, em euros.
+  data:
+    accounts:
+      - { id: 1, balance: 10000.00 }
+      - { id: 2, balance: 10000.00 }
+      - { id: 3, balance: 10000.00 }
+      - { id: 4, balance: 10000.00 }
+      - { id: 5, balance: 10000.00 }
+      - { id: 6, balance: 10000.00 }
+      - { id: 7, balance: 10000.00 }
+      - { id: 8, balance: 10000.00 }
+      - { id: 9, balance: 10000.00 }
+      - { id: 10, balance: 10000.00 }
+      - { id: 42, balance: 1000.00 }   # exemplo do relatório (shard 0)
+      - { id: 43, balance: 1000.00 }   # exemplo do relatório (shard 1)
+    catalog:
+      ACME: 100.00
+      GLOBEX: 42.50
+      INITECH: 15.75
+      UMBRELLA: 250.00
+      WAYNE: 980.00
+
 management:
   endpoints:
     web:
