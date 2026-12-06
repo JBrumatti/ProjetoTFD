@@ -5,6 +5,11 @@ Estado: **por decidir pelo grupo** (ver a questão em aberto 5 em `invariants.md
 Texto para acrescentar à secção 3 do relatório ("Arquitetura dos dois shards"), a seguir ao
 parágrafo sobre o encaminhamento.
 
+Figura 1 atualizada: [`figuras/figura1-encaminhamento.png`](figuras/figura1-encaminhamento.png)
+(fonte em `figuras/figura1-encaminhamento.svg`, gerada por `figuras/gerar_figura1.py`).
+Legenda sugerida: *Figura 1. Encaminhamento Active-Active em todas as réplicas e replicação
+dentro de cada shard.*
+
 ---
 
 ## Texto para o relatório
