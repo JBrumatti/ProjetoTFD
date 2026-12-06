@@ -112,10 +112,13 @@ bem-sucedida devolve o identificador da operação, o preço aplicado e o saldo 
 - Alterações ao protocolo vêm acompanhadas de testes, incluindo cenários de falha.
 - Ao concluir uma alteração que toque nas invariantes, indica **quais** estão em jogo
   (pelo identificador, ex.: `I5`) e como o código as respeita.
-- Não faças commit, push nem merge sem pedido explícito.
-- **Nunca faças commit nem push na `main`.** Antes de alterar ficheiros, cria uma branch a
-  partir da `main` atualizada, com o nome e as mensagens de commit de `CONTRIBUTING.md`
-  (ex.: `feat/fifo-urb`, `fix(replication): ...`). A `main` só muda por pull request.
+- **Git** (ver `CONTRIBUTING.md`):
+  - Cada tarefa numa **branch separada**, nunca diretamente na `main`.
+  - **Antes de começar**, verifica que a branch está em dia com a `main` (`git pull` na
+    `main` e `git merge main` na branch).
+  - **No fim**, se compilar e os testes passarem, junta a branch à `main`. Se houver erros,
+    não juntes: corrige-os ou explica-os.
+  - Não faças push sem pedido explícito.
 
 ## Perguntas sobre o projeto
 
