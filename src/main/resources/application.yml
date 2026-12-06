@@ -23,6 +23,17 @@ tfd:
     peers: ${PEERS:}
     zookeeper: ${ZOOKEEPER:localhost:2181}
 
+  # Encaminhamento: qualquer réplica aceita qualquer pedido e reencaminha-o ao primary do shard
+  # da conta. Provisório: o primary de cada shard é fixo (shard=réplica@url) até a coordenação
+  # publicar a liderança no ZooKeeper.
+  routing:
+    primaries: ${PRIMARIES:0=1@http://shard0-r1:8080,1=1@http://shard1-r1:8080}
+    # Um timeout não prova que o primary falhou: o pedido é recusado com 503 e o cliente repete-o.
+    connect-timeout: 1s
+    read-timeout: 5s
+    # Reencaminhamentos em curso por shard de destino; acima disto, 503 imediato (I15).
+    max-in-flight-per-shard: 32
+
   # Dados fixos (iguais em todas as réplicas). Cada réplica carrega só as contas do seu shard
   # (userId mod 2). Dinheiro fictício, em euros.
   data:

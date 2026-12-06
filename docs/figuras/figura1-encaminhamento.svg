@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1780 975" width="1780" height="975" font-family="Helvetica, Arial, sans-serif">
+<rect width="1780" height="975" fill="#ffffff"/>
+<rect x="30" y="45" width="330" height="150" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="195" y="95" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">Cliente</text>
+<text x="195" y="133" font-size="27" font-weight="normal" fill="#14306b" text-anchor="middle">Simulador</text>
+<text x="195" y="168" font-size="21" font-weight="normal" fill="#14306b" text-anchor="middle">Lista de endereços</text>
+<rect x="590" y="30" width="620" height="185" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="900.0" y="80" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">API REST · Active-Active</text>
+<text x="900.0" y="118" font-size="23" font-weight="normal" fill="#14306b" text-anchor="middle">Encaminhamento por ID em todas as réplicas</text>
+<rect x="606.0" y="142" width="88" height="48" rx="9" fill="#e2f0fc" stroke="#9cb6e6" stroke-width="1.5"/>
+<text x="650.0" y="173" font-size="19" font-weight="bold" fill="#14306b" text-anchor="middle">S0 · R1</text>
+<rect x="706.0" y="142" width="88" height="48" rx="9" fill="#e2f0fc" stroke="#9cb6e6" stroke-width="1.5"/>
+<text x="750.0" y="173" font-size="19" font-weight="bold" fill="#14306b" text-anchor="middle">S0 · R2</text>
+<rect x="806.0" y="142" width="88" height="48" rx="9" fill="#e2f0fc" stroke="#9cb6e6" stroke-width="1.5"/>
+<text x="850.0" y="173" font-size="19" font-weight="bold" fill="#14306b" text-anchor="middle">S0 · R3</text>
+<rect x="906.0" y="142" width="88" height="48" rx="9" fill="#e2f0fc" stroke="#9cb6e6" stroke-width="1.5"/>
+<text x="950.0" y="173" font-size="19" font-weight="bold" fill="#14306b" text-anchor="middle">S1 · R1</text>
+<rect x="1006.0" y="142" width="88" height="48" rx="9" fill="#e2f0fc" stroke="#9cb6e6" stroke-width="1.5"/>
+<text x="1050.0" y="173" font-size="19" font-weight="bold" fill="#14306b" text-anchor="middle">S1 · R2</text>
+<rect x="1106.0" y="142" width="88" height="48" rx="9" fill="#e2f0fc" stroke="#9cb6e6" stroke-width="1.5"/>
+<text x="1150.0" y="173" font-size="19" font-weight="bold" fill="#14306b" text-anchor="middle">S1 · R3</text>
+<path d="M360,120 L576,120" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="590,120 574,112 574,128" fill="#1f4e8c"/>
+<text x="475.0" y="106" font-size="24" font-weight="normal" fill="#1f4e8c" text-anchor="middle">HTTP</text>
+<text x="475.0" y="152" font-size="16" font-weight="normal" fill="#1f4e8c" text-anchor="middle">Se falhar, repete noutra</text>
+<text x="475.0" y="174" font-size="16" font-weight="normal" fill="#1f4e8c" text-anchor="middle">com o mesmo requestId</text>
+<rect x="1340" y="45" width="410" height="150" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="1545" y="105" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">ZooKeeper</text>
+<text x="1545" y="148" font-size="27" font-weight="normal" fill="#14306b" text-anchor="middle">Liderança por shard</text>
+<path d="M1210,120 L1326,120" fill="none" stroke="#1f4e8c" stroke-width="3" stroke-dasharray="10 8"/>
+<polygon points="1340,120 1324,112 1324,128" fill="#1f4e8c"/>
+<text x="1275.0" y="104" font-size="22" font-weight="normal" fill="#1f4e8c" text-anchor="middle">Descoberta</text>
+<rect x="32" y="330" width="833" height="560" rx="22" fill="#e2f0fc" stroke="#9cb6e6" stroke-width="2"/>
+<text x="448" y="388" font-size="38" font-weight="bold" fill="#14306b" text-anchor="middle">Shard 0 · IDs pares</text>
+<rect x="193" y="455" width="526" height="118" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="456.0" y="505" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">Primary</text>
+<text x="456.0" y="547" font-size="27" font-weight="normal" fill="#14306b" text-anchor="middle">Armazenamento local</text>
+<rect x="653" y="467" width="54" height="26" rx="7" fill="#1f4e8c"/>
+<text x="680" y="486" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">API</text>
+<rect x="65" y="700" width="365" height="118" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="247.5" y="750" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">Backup 1</text>
+<text x="247.5" y="792" font-size="27" font-weight="normal" fill="#14306b" text-anchor="middle">Armazenamento local</text>
+<rect x="364" y="712" width="54" height="26" rx="7" fill="#1f4e8c"/>
+<text x="391" y="731" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">API</text>
+<rect x="467" y="700" width="368" height="118" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="651.0" y="750" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">Backup 2</text>
+<text x="651.0" y="792" font-size="27" font-weight="normal" fill="#14306b" text-anchor="middle">Armazenamento local</text>
+<rect x="769" y="712" width="54" height="26" rx="7" fill="#1f4e8c"/>
+<text x="796" y="731" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">API</text>
+<path d="M278,589 L278,684" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="278,573 270,589 286,589" fill="#1f4e8c"/>
+<polygon points="278,700 270,684 286,684" fill="#1f4e8c"/>
+<text x="262" y="645" font-size="25" font-weight="normal" fill="#14306b" text-anchor="end">Mensagens URB</text>
+<path d="M609,589 L609,684" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="609,573 601,589 617,589" fill="#1f4e8c"/>
+<polygon points="609,700 601,684 617,684" fill="#1f4e8c"/>
+<text x="625" y="645" font-size="25" font-weight="normal" fill="#14306b" text-anchor="start">Mensagens URB</text>
+<path d="M228,834 L228,845 Q228,860 243,860 L657,860 Q672,860 672,845 L672,834" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="228,818 220,834 236,834" fill="#1f4e8c"/>
+<polygon points="672,818 664,834 680,834" fill="#1f4e8c"/>
+<text x="450" y="850" font-size="25" font-weight="normal" fill="#14306b" text-anchor="middle">Mensagens URB</text>
+<rect x="908" y="330" width="833" height="560" rx="22" fill="#e2f0fc" stroke="#9cb6e6" stroke-width="2"/>
+<text x="1324" y="388" font-size="38" font-weight="bold" fill="#14306b" text-anchor="middle">Shard 1 · IDs ímpares</text>
+<rect x="1069" y="455" width="526" height="118" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="1332.0" y="505" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">Primary</text>
+<text x="1332.0" y="547" font-size="27" font-weight="normal" fill="#14306b" text-anchor="middle">Armazenamento local</text>
+<rect x="1529" y="467" width="54" height="26" rx="7" fill="#1f4e8c"/>
+<text x="1556" y="486" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">API</text>
+<rect x="941" y="700" width="365" height="118" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="1123.5" y="750" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">Backup 1</text>
+<text x="1123.5" y="792" font-size="27" font-weight="normal" fill="#14306b" text-anchor="middle">Armazenamento local</text>
+<rect x="1240" y="712" width="54" height="26" rx="7" fill="#1f4e8c"/>
+<text x="1267" y="731" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">API</text>
+<rect x="1343" y="700" width="368" height="118" rx="16" fill="#ffffff" stroke="#9cb6e6" stroke-width="2"/>
+<text x="1527.0" y="750" font-size="36" font-weight="bold" fill="#14306b" text-anchor="middle">Backup 2</text>
+<text x="1527.0" y="792" font-size="27" font-weight="normal" fill="#14306b" text-anchor="middle">Armazenamento local</text>
+<rect x="1645" y="712" width="54" height="26" rx="7" fill="#1f4e8c"/>
+<text x="1672" y="731" font-size="16" font-weight="bold" fill="#ffffff" text-anchor="middle">API</text>
+<path d="M1154,589 L1154,684" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="1154,573 1146,589 1162,589" fill="#1f4e8c"/>
+<polygon points="1154,700 1146,684 1162,684" fill="#1f4e8c"/>
+<text x="1138" y="645" font-size="25" font-weight="normal" fill="#14306b" text-anchor="end">Mensagens URB</text>
+<path d="M1485,589 L1485,684" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="1485,573 1477,589 1493,589" fill="#1f4e8c"/>
+<polygon points="1485,700 1477,684 1493,684" fill="#1f4e8c"/>
+<text x="1501" y="645" font-size="25" font-weight="normal" fill="#14306b" text-anchor="start">Mensagens URB</text>
+<path d="M1104,834 L1104,845 Q1104,860 1119,860 L1533,860 Q1548,860 1548,845 L1548,834" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="1104,818 1096,834 1112,834" fill="#1f4e8c"/>
+<polygon points="1548,818 1540,834 1556,834" fill="#1f4e8c"/>
+<text x="1326" y="850" font-size="25" font-weight="normal" fill="#14306b" text-anchor="middle">Mensagens URB</text>
+<path d="M870,215 L870,250 Q870,268 852,268 L93,268 Q75,268 75,286 L75,496 Q75,514 93,514 L179,514" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="193,514 177,506 177,522" fill="#1f4e8c"/>
+<path d="M930,215 L930,250 Q930,268 948,268 L992,268 Q1010,268 1010,286 L1010,496 Q1010,514 1028,514 L1055,514" fill="none" stroke="#1f4e8c" stroke-width="3"/>
+<polygon points="1069,514 1053,506 1053,522" fill="#1f4e8c"/>
+<text x="470" y="256" font-size="22" font-weight="normal" fill="#1f4e8c" text-anchor="middle">Reencaminha ao primary do shard</text>
+<text x="890.0" y="935" font-size="21" font-weight="normal" fill="#14306b" text-anchor="middle">Cada réplica expõe a API (etiqueta API): as seis instâncias da camada de entrada são os próprios processos das réplicas.</text>
+<text x="890.0" y="963" font-size="21" font-weight="normal" fill="#14306b" text-anchor="middle">Primary e backup são papéis que mudam com o failover; o encaminhamento não guarda estado.</text>
+</svg>

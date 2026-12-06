@@ -14,7 +14,8 @@
 #   Swagger UI: http://localhost:8001/swagger-ui.html
 # Testes sem Java nem Maven instalados: scripts/mvn.sh test (ou scripts\mvn.ps1 test).
 #
-# Portas no host (API REST):
+# Portas no host (API REST). Qualquer réplica aceita pedidos de qualquer conta e
+# reencaminha-os ao primary do shard certo (Active-Active):
 #   shard 0: 8001 (r1), 8002 (r2), 8003 (r3)
 #   shard 1: 8011 (r1), 8012 (r2), 8013 (r3)
 # A porta de replicação (9000) só é acessível dentro da rede do Compose.
@@ -58,6 +59,9 @@ x-replica: &replica
     REPLICATION_PORT: "9000"
     DATA_DIR: /data
     ZOOKEEPER: zk1:2181,zk2:2181,zk3:2181
+    # Qualquer réplica aceita qualquer pedido e reencaminha-o ao primary do shard da conta.
+    # Provisório: primary fixo (shard=réplica@url) até haver coordenação pelo ZooKeeper.
+    PRIMARIES: 0=1@http://shard0-r1:8080,1=1@http://shard1-r1:8080
 
 services:
   # ---------------- ZooKeeper (coordenação apenas) ----------------

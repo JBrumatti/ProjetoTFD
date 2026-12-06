@@ -31,6 +31,11 @@ Cada réplica expõe:
 - o Swagger UI em `http://localhost:<porta>/swagger-ui.html`;
 - o estado em `http://localhost:<porta>/actuator/health`.
 
+Qualquer réplica aceita pedidos de qualquer conta (Active-Active): se não for o primary do
+shard da conta, reencaminha o pedido para ele e devolve a resposta dele. Se o primary não
+responder, devolve 503 e o pedido pode ser repetido noutra réplica com o mesmo `requestId`.
+Por agora o primary de cada shard é fixo (a réplica 1, ver `PRIMARIES` no `docker-compose.yml`).
+
 A porta de replicação (9000) só é acessível entre contentores.
 
 ## Correr só uma réplica (desenvolvimento)
@@ -38,7 +43,8 @@ A porta de replicação (9000) só é acessível entre contentores.
 Para trabalhar na API basta uma réplica. O Compose arranca também os 3 ZooKeeper:
 
 ```bash
-docker compose up -d --build shard0-r1   # API em http://localhost:8001
+docker compose up -d --build shard0-r1   # API em http://localhost:8001 (contas pares;
+                                         # as ímpares dão 503 sem o shard1-r1)
 docker compose watch shard0-r1           # reconstrói ao gravar ficheiros em src/ (Ctrl+C para sair)
 ```
 
