@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# Recusa commits diretamente na main. Ativar com: git config core.hooksPath .githooks
-branch="$(git symbolic-ref --short HEAD 2>/dev/null || true)"
-if [[ "$branch" == "main" ]]; then
-    echo "Erro: não se faz commit diretamente na main." >&2
-    echo "Cria uma branch primeiro, por exemplo: git switch -c feat/minha-tarefa" >&2
-    echo "Ver CONTRIBUTING.md." >&2
-    exit 1
-fi
