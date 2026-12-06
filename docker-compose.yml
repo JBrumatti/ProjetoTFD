@@ -37,7 +37,7 @@ x-replica: &replica
   build:
     context: .
     dockerfile: docker/Dockerfile
-  image: tfd/stock-simulator:latest
+  image: tfd/projeto-tfd:latest
   # Sem restart automático: a paragem e o reinício de réplicas são feitos à mão
   # nos cenários de falha.
   restart: "no"

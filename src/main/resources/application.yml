@@ -2,7 +2,7 @@
 # sozinha fora do Docker; no Docker Compose cada réplica recebe as suas variáveis de ambiente.
 spring:
   application:
-    name: stock-simulator
+    name: projeto-tfd
 
 server:
   port: ${HTTP_PORT:8080}

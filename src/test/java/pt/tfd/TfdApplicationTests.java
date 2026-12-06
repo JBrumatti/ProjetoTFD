@@ -12,7 +12,7 @@ import org.springframework.boot.test.context.SpringBootTest;
         "tfd.replica.peers=1@shard1-r1:9000,3@shard1-r3:9000",
         "tfd.replica.data-dir=target/test-data"
 })
-class StockSimulatorApplicationTests {
+class TfdApplicationTests {
 
     @Autowired
     private ReplicaProperties props;

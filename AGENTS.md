@@ -1,7 +1,7 @@
 # Instruções para agentes
 
 Projeto académico de Tolerância a Faltas Distribuída (2026/27), Grupo 5.
-Simulador de compra e venda de ações sobre uma base de dados particionada e
+Sistema de compra e venda de ações sobre uma base de dados particionada e
 replicada. Responde sempre em português.
 
 ## Antes de qualquer alteração

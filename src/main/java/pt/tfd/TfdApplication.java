@@ -10,9 +10,9 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
  */
 @SpringBootApplication
 @ConfigurationPropertiesScan
-public class StockSimulatorApplication {
+public class TfdApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(StockSimulatorApplication.class, args);
+        SpringApplication.run(TfdApplication.class, args);
     }
 }
