@@ -46,11 +46,23 @@ pertence ao ZooKeeper, através da expiração das sessões.
 |---|---|---|
 | Falha do ponto de entrada | Enviar uma compra através de uma réplica e pará-la antes da resposta; repetir noutra com o mesmo `requestId`; verificar que a compra só tem efeito uma vez e que as contas dos dois shards continuam acessíveis | I6, I15, I21 |
 
-## Consequências para a implementação (se for aprovada)
+## Implementação (branch `feat/encaminhamento-replicas`)
 
-- O módulo de encaminhamento (`pt.tfd.routing`) passa a reencaminhar os pedidos de contas
-  do outro shard, ou que chegam a um backup, em vez de os recusar com `WrongShardException`.
-- O reencaminhamento mantém o corpo do pedido, incluindo o `requestId`, e devolve ao
-  cliente a resposta do primary sem a alterar, para preservar os erros distintos (I20).
-- Não é preciso alterar o `docker-compose.yml`: as seis réplicas já expõem a API
-  (portas 8001–8003 e 8011–8013).
+- `pt.tfd.routing.RequestRouter` decide se o pedido é atendido aqui (esta réplica é o
+  primary do shard da conta) ou reencaminhado. Os backups reencaminham também as contas do
+  seu shard, incluindo as leituras.
+- `pt.tfd.routing.RequestForwarder` reencaminha o pedido com o mesmo corpo, incluindo o
+  `requestId`, e devolve ao cliente a resposta do primary sem a alterar: estado, corpo,
+  `Content-Type` e `Retry-After` (I6, I20). Se o primary não responder (ligação recusada ou
+  timeout de 5 s), devolve 503 `SHARD_UNAVAILABLE`, sem marcar nenhuma réplica como falhada.
+  Não repete pedidos por si: quem repete é o cliente.
+- **No máximo um salto:** o pedido reencaminhado leva o cabeçalho `X-TFD-Forwarded`. Uma
+  réplica que o receba sem ser o primary, na sua visão, recusa-o com 503 em vez de o
+  reencaminhar outra vez. Assim, duas réplicas com visões diferentes da liderança não criam
+  um ciclo.
+- **Provisório:** o primary de cada shard é fixo na configuração (`PRIMARIES` no
+  `docker-compose.yml`, `pt.tfd.routing.StaticPrimaryResolver`). Quando existir a
+  coordenação, entra uma implementação de `PrimaryResolver` que lê a liderança do ZooKeeper.
+  O cabeçalho `X-TFD-Forwarded` não dá autoridade nenhuma: o primary continua a ter de
+  verificar a sua própria liderança e época (I11).
+- O cliente com a lista de endereços ainda não está implementado.

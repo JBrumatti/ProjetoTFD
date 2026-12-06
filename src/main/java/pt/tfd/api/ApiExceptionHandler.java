@@ -35,7 +35,7 @@ import pt.tfd.domain.exception.WrongShardException;
  *   <tr><td>Posição insuficiente</td><td>422</td><td>INSUFFICIENT_SHARES</td></tr>
  *   <tr><td>Conflito de requestId</td><td>409</td><td>REQUEST_ID_CONFLICT</td></tr>
  *   <tr><td>Shard indisponível</td><td>503</td><td>SHARD_UNAVAILABLE</td></tr>
- *   <tr><td>Conta de outro shard (provisório)</td><td>421</td><td>WRONG_SHARD</td></tr>
+ *   <tr><td>Conta de outro shard (não devia acontecer: o pedido é reencaminhado)</td><td>421</td><td>WRONG_SHARD</td></tr>
  * </table>
  */
 @RestControllerAdvice

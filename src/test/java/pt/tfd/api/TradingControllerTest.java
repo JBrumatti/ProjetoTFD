@@ -15,9 +15,15 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-/** API completa sobre uma réplica do shard 0, com os dados de {@code application.yml}. */
+/**
+ * API completa sobre a réplica 1 do shard 0 (o primary), com os dados de {@code application.yml}.
+ * O primary do shard 1 aponta para uma porta fechada: os pedidos de contas desse shard são
+ * reencaminhados e recebem 503.
+ */
 @SpringBootTest(properties = {
         "tfd.replica.shard-id=0",
+        "tfd.replica.replica-id=1",
+        "tfd.routing.primaries=0=1@http://127.0.0.1:1,1=1@http://127.0.0.1:1",
         "tfd.replica.data-dir=target/test-data/${random.uuid}"
 })
 @AutoConfigureMockMvc
@@ -102,9 +108,10 @@ class TradingControllerTest {
         write("sell", 42, body("ACME", 1, "r"))
                 .andExpect(status().isUnprocessableEntity())
                 .andExpect(jsonPath("$.code").value("INSUFFICIENT_SHARES"));
+        // Conta do shard 1, cujo primary não responde: reencaminhado e recusado com 503 (I20, I21).
         write("buy", 43, body("ACME", 1, "r"))
-                .andExpect(status().is(421))
-                .andExpect(jsonPath("$.code").value("WRONG_SHARD"));
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.code").value("SHARD_UNAVAILABLE"));
     }
 
     @Test

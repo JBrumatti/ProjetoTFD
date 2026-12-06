@@ -1,8 +1,9 @@
 package pt.tfd.domain.exception;
 
 /**
- * A conta pertence ao outro shard. Provisório: quando houver encaminhamento, o pedido passa a
- * ser reencaminhado para o primary do shard certo em vez de recusado.
+ * A conta pertence ao outro shard. Com o encaminhamento ({@code pt.tfd.routing}) os pedidos de
+ * contas de outro shard são reencaminhados antes de chegarem aqui; esta verificação fica como
+ * defesa, para uma réplica nunca alterar contas que não são do seu shard.
  */
 public class WrongShardException extends TradingException {
 
