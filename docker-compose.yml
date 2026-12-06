@@ -1,0 +1,123 @@
+# Sistema completo: 3 instâncias de ZooKeeper + 2 shards x 3 réplicas.
+# Cada réplica é um contentor (processo) separado com o seu próprio volume de dados.
+#
+#   docker compose up -d --build     arrancar tudo
+#   docker compose ps                ver o estado
+#   docker compose logs -f shard0-r1 seguir os logs de uma réplica
+#   docker compose down              parar (os volumes mantêm-se)
+#   docker compose down -v           parar e apagar os dados
+#
+# Portas no host (API REST):
+#   shard 0: 8001 (r1), 8002 (r2), 8003 (r3)
+#   shard 1: 8011 (r1), 8012 (r2), 8013 (r3)
+# A porta de replicação (9000) só é acessível dentro da rede do Compose.
+
+# Nome fixo do projeto: os contentores chamam-se tfd-<serviço>-1 e a rede tfd_default,
+# seja qual for o nome da pasta onde o repositório está.
+name: tfd
+
+x-zookeeper: &zookeeper
+  image: zookeeper:3.9
+  restart: unless-stopped
+  environment: &zk-env
+    ZOO_SERVERS: >-
+      server.1=zk1:2888:3888;2181
+      server.2=zk2:2888:3888;2181
+      server.3=zk3:2888:3888;2181
+    ZOO_4LW_COMMANDS_WHITELIST: "ruok,srvr,stat,mntr"
+
+x-replica: &replica
+  build:
+    context: .
+    dockerfile: docker/Dockerfile
+  image: tfd/stock-simulator:latest
+  # Sem restart automático: a paragem e o reinício de réplicas são feitos à mão
+  # nos cenários de falha.
+  restart: "no"
+  depends_on: [zk1, zk2, zk3]
+  healthcheck:
+    test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health"]
+    interval: 5s
+    timeout: 3s
+    retries: 20
+    start_period: 20s
+  environment: &replica-env
+    HTTP_PORT: "8080"
+    REPLICATION_PORT: "9000"
+    DATA_DIR: /data
+    ZOOKEEPER: zk1:2181,zk2:2181,zk3:2181
+
+services:
+  # ---------------- ZooKeeper (coordenação apenas) ----------------
+  zk1:
+    <<: *zookeeper
+    hostname: zk1
+    environment: { <<: *zk-env, ZOO_MY_ID: "1" }
+    ports: ["2181:2181"]
+    volumes: [zk1-data:/data, zk1-datalog:/datalog]
+  zk2:
+    <<: *zookeeper
+    hostname: zk2
+    environment: { <<: *zk-env, ZOO_MY_ID: "2" }
+    ports: ["2182:2181"]
+    volumes: [zk2-data:/data, zk2-datalog:/datalog]
+  zk3:
+    <<: *zookeeper
+    hostname: zk3
+    environment: { <<: *zk-env, ZOO_MY_ID: "3" }
+    ports: ["2183:2181"]
+    volumes: [zk3-data:/data, zk3-datalog:/datalog]
+
+  # ---------------- Shard 0 ----------------
+  shard0-r1:
+    <<: *replica
+    hostname: shard0-r1
+    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "1", PEERS: "2@shard0-r2:9000,3@shard0-r3:9000" }
+    ports: ["8001:8080"]
+    volumes: [shard0-r1-data:/data]
+  shard0-r2:
+    <<: *replica
+    hostname: shard0-r2
+    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "2", PEERS: "1@shard0-r1:9000,3@shard0-r3:9000" }
+    ports: ["8002:8080"]
+    volumes: [shard0-r2-data:/data]
+  shard0-r3:
+    <<: *replica
+    hostname: shard0-r3
+    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "3", PEERS: "1@shard0-r1:9000,2@shard0-r2:9000" }
+    ports: ["8003:8080"]
+    volumes: [shard0-r3-data:/data]
+
+  # ---------------- Shard 1 ----------------
+  shard1-r1:
+    <<: *replica
+    hostname: shard1-r1
+    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "1", PEERS: "2@shard1-r2:9000,3@shard1-r3:9000" }
+    ports: ["8011:8080"]
+    volumes: [shard1-r1-data:/data]
+  shard1-r2:
+    <<: *replica
+    hostname: shard1-r2
+    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "2", PEERS: "1@shard1-r1:9000,3@shard1-r3:9000" }
+    ports: ["8012:8080"]
+    volumes: [shard1-r2-data:/data]
+  shard1-r3:
+    <<: *replica
+    hostname: shard1-r3
+    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "3", PEERS: "1@shard1-r1:9000,2@shard1-r2:9000" }
+    ports: ["8013:8080"]
+    volumes: [shard1-r3-data:/data]
+
+volumes:
+  zk1-data:
+  zk1-datalog:
+  zk2-data:
+  zk2-datalog:
+  zk3-data:
+  zk3-datalog:
+  shard0-r1-data:
+  shard0-r2-data:
+  shard0-r3-data:
+  shard1-r1-data:
+  shard1-r2-data:
+  shard1-r3-data:

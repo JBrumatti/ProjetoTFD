@@ -1,0 +1,4 @@
+# Só o pom.xml e src/ entram na imagem.
+*
+!pom.xml
+!src/

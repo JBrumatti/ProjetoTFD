@@ -1,0 +1,24 @@
+# Configuração de uma réplica. Os valores por omissão servem para correr uma réplica
+# sozinha fora do Docker; no Docker Compose cada réplica recebe as suas variáveis de ambiente.
+spring:
+  application:
+    name: stock-simulator
+
+server:
+  port: ${HTTP_PORT:8080}
+
+tfd:
+  replica:
+    replica-id: ${REPLICA_ID:1}
+    shard-id: ${SHARD_ID:0}
+    replication-port: ${REPLICATION_PORT:9000}
+    data-dir: ${DATA_DIR:./data/shard${tfd.replica.shard-id}-r${tfd.replica.replica-id}}
+    # Outras réplicas do mesmo shard, separadas por vírgulas: id@host:porta
+    peers: ${PEERS:}
+    zookeeper: ${ZOOKEEPER:localhost:2181}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
