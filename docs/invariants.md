@@ -1,0 +1,128 @@
+# Invariantes
+
+Propriedades que o sistema tem de garantir sempre, incluindo durante falhas.
+Derivadas do relatório da 1.ª entrega e da aula de durabilidade (`tfd-07b-durability.pdf`). Qualquer alteração que as afete tem de
+indicar o identificador (`I1`, `I2`, …) e ter um teste que a verifique.
+
+Modelo de falhas: cada shard tolera a paragem e o reinício de **uma** réplica de
+cada vez (n = 3, t = 1). A comunicação pode ter atrasos e interrupções transitórias.
+
+## Três acontecimentos que não se podem confundir
+
+| Acontecimento | Significado |
+|---|---|
+| **Entregue** | A camada FIFO-URB entregou a entrada do log à replicação |
+| **Persistido** | A réplica gravou a operação e o resultado numa transação local, com escrita síncrona em disco |
+| **Confirmado** | O cliente recebeu a resposta de sucesso |
+
+Uma operação pode estar entregue e ainda não persistida, ou persistida e ainda não
+confirmada. O código nunca deve tratar uma destas situações como se fosse a outra.
+
+## Durabilidade e estado
+
+- **I1 — Uma operação confirmada nunca desaparece.** Depois de o cliente receber a
+  confirmação, a operação sobrevive à falha do primary e à promoção de um backup.
+  É a propriedade de durabilidade da aula: qualquer pedido concluído no cliente aparece
+  no estado do serviço depois de uma recuperação. Para a garantir:
+  - a resposta ao cliente só é enviada depois de a operação estar **executada e gravada**
+    em armazenamento persistente;
+  - a gravação é **síncrona** (`fsync` ou commit durável). Uma escrita assíncrona, ainda
+    em buffer, não conta como persistida, porque se perde se a réplica falhar;
+  - a operação tem de estar persistida em réplicas suficientes para sobreviver à falha do
+    primary (ver a questão em aberto 1).
+- **I2 — Atomicidade dentro do shard.** O saldo, as posições, o histórico e o
+  resultado associado ao `requestId` são atualizados juntos, numa única transação local.
+- **I3 — Escritas em série.** Dentro de um shard, as escritas são processadas por
+  ordem, uma de cada vez, cada uma com um número de sequência.
+- **I4 — Mesma ordem em todas as réplicas.** Todas as réplicas aplicam as entradas do
+  log pela mesma ordem (a ordem FIFO do primary).
+- **I5 — Saldo e posições nunca negativos.** Uma compra sem saldo suficiente ou uma
+  venda sem ações suficientes é rejeitada.
+
+## Idempotência
+
+- **I6 — No máximo um efeito por `requestId`.** O mesmo `requestId` numa conta nunca
+  produz dois débitos ou dois créditos. Uma repetição devolve o resultado guardado,
+  também depois de um failover.
+- **I7 — Conflito de `requestId`.** Reutilizar um `requestId` já registado com
+  parâmetros diferentes devolve um erro de conflito e não altera o estado.
+- **I8 — Concorrência.** De duas compras simultâneas cujo custo total excede o saldo,
+  apenas uma é confirmada.
+
+## Liderança e épocas
+
+- **I9 — Um único primary válido por shard e por época.** A promoção é formalizada
+  através do ZooKeeper e exige contactar um quórum do ZooKeeper.
+- **I10 — Mensagens de épocas antigas são rejeitadas.** Cada mensagem de replicação
+  leva a época em que foi enviada. Uma réplica que já instalou a época `e` rejeita
+  mensagens de épocas anteriores, mesmo que o antigo primary ainda esteja em execução.
+- **I11 — Um líder antigo não confirma escritas.** O primary suspende o atendimento
+  quando perde a ligação ao ZooKeeper. Antes de retomar ou de responder a um pedido
+  que ficou em curso, verifica no ZooKeeper que ainda é líder e que a sua época continua
+  ativa. Se a verificação falhar ou o ZooKeeper estiver inacessível, continua suspenso.
+  Restabelecer a ligação, por si só, não recupera a liderança.
+- **I12 — Escolha do novo primary.** Após a expiração da sessão do primary, os backups
+  instalam a nova época, comparam os logs persistidos e é escolhido o backup com o log
+  mais completo. Em caso de empate, ganha o identificador mais baixo.
+- **I13 — Sincronizar antes de servir.** O novo primary só atende pedidos depois de
+  sincronizar o log com a outra réplica disponível.
+
+## Disponibilidade e recuperação
+
+- **I14 — Escritas só com duas réplicas sincronizadas.** Um shard só aceita escritas
+  com um primary válido e duas réplicas sincronizadas. Caso contrário, suspende o
+  atendimento e devolve um erro de indisponibilidade temporária.
+- **I15 — Isolamento entre shards.** A falha ou recuperação de um shard não impede o
+  funcionamento do outro.
+- **I16 — Reintegração.** Uma réplica que volta (incluindo o antigo primary) só
+  participa como backup depois de sincronizar o estado com o primary atual.
+
+## Protocolo
+
+- **I17 — FIFO-URB é obrigatório.** As entradas do log são disseminadas com o
+  algoritmo de Uniform Reliable Broadcast em CAMP_n,t[t < n/2] estudado nas aulas,
+  com ordem FIFO por emissor. Não é substituído por outro protocolo.
+- **I18 — Regra de entrega do URB.** A entrada só é entregue quando há evidência de
+  que pelo menos duas das três réplicas a receberam. A camada FIFO espera pelas
+  entradas anteriores do mesmo emissor antes de entregar.
+- **I19 — Canais fiáveis.** Os canais ponto a ponto retransmitem mensagens perdidas e
+  descartam duplicados.
+
+## API
+
+- **I20 — Erros distintos.** A API distingue: conta inexistente, símbolo ou quantidade
+  inválidos, saldo ou posição insuficientes, shard temporariamente indisponível e
+  conflito de `requestId`.
+
+## Cenários de demonstração
+
+| Cenário | Passos | Invariantes |
+|---|---|---|
+| Compra e concorrência | Uma compra normal; duas compras simultâneas cujo total excede o saldo | I2, I5, I8 |
+| Falha antes da replicação | Parar o primary antes de algum backup gravar; consultar a carteira; repetir com o mesmo `requestId` | I6, I12, I13 |
+| Falha depois da replicação | Parar o primary depois de um backup gravar (ex.: entrada 7 só no backup 1); consultar; repetir com o mesmo `requestId` | I1, I6, I12, I13 |
+| Líder antigo | Isolar o primary do ZooKeeper até a sessão expirar; verificar que as mensagens da época antiga são rejeitadas | I10, I11 |
+| Recuperação e isolamento | Enquanto o shard 0 recupera, ler e escrever numa conta do shard 1; reintegrar a réplica e confirmar que as novas compras voltam a ser replicadas | I14, I15, I16 |
+
+## Questões em aberto (decidir em grupo)
+
+Os agentes não devem decidir estes pontos sozinhos.
+
+1. **Quando é que o primary confirma ao cliente?** *Respondida em parte pela aula de
+   durabilidade.*
+   - **Já decidido (aula):** a resposta só sai depois de a operação estar executada e
+     gravada de forma síncrona em disco (ver I1).
+   - **Falta decidir:** em **quantas réplicas** tem de estar gravada.
+   - **Consequência do nosso desenho:** no failover, o novo primary sai dos dois backups e
+     só se comparam os logs dos backups (I12). Se só o primary tiver gravado e falhar a
+     seguir, a operação perde-se. Por isso, gravar só no primary **não chega**. A opção
+     mínima compatível com I1 é o primary e **pelo menos um backup** terem gravado (2 de 3).
+     Para isso, o backup tem de confirmar ao primary *depois* de gravar. A entrega URB
+     (2 de 3 *receberam*) não é suficiente, porque receber não é gravar.
+2. **Falhas com reinício vs. URB.** O URB das aulas assume que os processos falham e
+   não voltam. Como as réplicas podem reiniciar, é preciso definir o que cada réplica
+   grava em disco antes de reconhecer uma mensagem e o que recupera ao reiniciar.
+3. **Números de sequência entre épocas.** Continuam a partir do último número ou
+   recomeçam a cada época? Como se distingue a entrada 7 da época 7 da entrada 7 da época 8?
+4. **Hipótese do prefixo.** O relatório assume que o log da réplica atrasada é um
+   prefixo do outro. Como é verificado, e o que acontece se não for?
