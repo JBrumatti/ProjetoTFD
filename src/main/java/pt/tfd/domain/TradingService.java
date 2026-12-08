@@ -94,6 +94,13 @@ public class TradingService {
                 }
             };
 
+            // TODO:
+            /*
+                1) fazer um FIFO-URB e esperar por t-1 ACKs (em específico, 2 ACKs)
+                2) quando receber ACKs suficientes, desbloqueia e continua
+             */
+
+
             String tradeId = command.userId() + "-" + (ledger.tradeCount(command.userId()) + 1);
             TradeResult result = new TradeResult(tradeId, command.requestId(), command.userId(),
                     command.side(), command.symbol(), command.quantity(), price, total, newBalance);

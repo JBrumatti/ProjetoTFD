@@ -39,8 +39,8 @@ class RequestForwarderTest {
         primary.close();
     }
 
-    private PrimaryLocation at(URI url) {
-        return new PrimaryLocation(0, 1, url);
+    private ReplicaLocation at(URI url) {
+        return new ReplicaLocation(0, 1, url);
     }
 
     private static String text(byte[] bytes) {
@@ -157,7 +157,7 @@ class RequestForwarderTest {
         var limited = new RequestForwarder(RestClient.builder(),
                 new RoutingProperties(List.of(), Duration.ofMillis(500), Duration.ofSeconds(3), 1));
         primary.respond(200, "application/json", "{\"userId\":43}", Map.of());
-        var shard1 = new PrimaryLocation(1, 1, primary.url());
+        var shard1 = new ReplicaLocation(1, 1, primary.url());
 
         List<Socket> accepted = new CopyOnWriteArrayList<>();
         try (var paused = new ServerSocket(0, 10, InetAddress.getLoopbackAddress())) {
@@ -170,7 +170,7 @@ class RequestForwarderTest {
                     // o servidor foi fechado no fim do teste
                 }
             });
-            var shard0 = new PrimaryLocation(0, 1, URI.create("http://127.0.0.1:" + paused.getLocalPort()));
+            var shard0 = new ReplicaLocation(0, 1, URI.create("http://127.0.0.1:" + paused.getLocalPort()));
             Thread stuck = Thread.ofVirtual().start(() -> {
                 try {
                     limited.forward(shard0, HttpMethod.GET, "/users/42/portfolio", null);

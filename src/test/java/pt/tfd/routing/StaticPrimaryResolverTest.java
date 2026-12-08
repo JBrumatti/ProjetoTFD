@@ -16,9 +16,9 @@ class StaticPrimaryResolverTest {
                 List.of("0=1@http://shard0-r1:8080", " 1=3@http://shard1-r3:8080 "));
 
         assertThat(resolver.primaryOf(0))
-                .isEqualTo(new PrimaryLocation(0, 1, URI.create("http://shard0-r1:8080")));
+                .isEqualTo(new ReplicaLocation(0, 1, URI.create("http://shard0-r1:8080")));
         assertThat(resolver.primaryOf(1))
-                .isEqualTo(new PrimaryLocation(1, 3, URI.create("http://shard1-r3:8080")));
+                .isEqualTo(new ReplicaLocation(1, 3, URI.create("http://shard1-r3:8080")));
     }
 
     @Test

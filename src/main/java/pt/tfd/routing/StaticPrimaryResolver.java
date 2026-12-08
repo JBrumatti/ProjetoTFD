@@ -25,7 +25,7 @@ public class StaticPrimaryResolver implements PrimaryResolver {
 
     private static final Pattern ENTRY = Pattern.compile("(\\d+)=(\\d+)@(https?://\\S+)");
 
-    private final Map<Integer, PrimaryLocation> primaries;
+    private final Map<Integer, ReplicaLocation> primaries;
 
     @Autowired
     public StaticPrimaryResolver(RoutingProperties routing) {
@@ -33,7 +33,7 @@ public class StaticPrimaryResolver implements PrimaryResolver {
     }
 
     public StaticPrimaryResolver(List<String> entries) {
-        Map<Integer, PrimaryLocation> parsed = new HashMap<>();
+        Map<Integer, ReplicaLocation> parsed = new HashMap<>();
         for (String entry : entries) {
             Matcher m = ENTRY.matcher(entry.strip());
             if (!m.matches()) {
@@ -41,7 +41,7 @@ public class StaticPrimaryResolver implements PrimaryResolver {
                         "tfd.routing.primaries: '" + entry + "' não está no formato shard=réplica@url");
             }
             int shard = Integer.parseInt(m.group(1));
-            var location = new PrimaryLocation(shard, Integer.parseInt(m.group(2)), URI.create(m.group(3)));
+            var location = new ReplicaLocation(shard, Integer.parseInt(m.group(2)), URI.create(m.group(3)));
             if (parsed.put(shard, location) != null) {
                 throw new IllegalArgumentException("tfd.routing.primaries: shard " + shard + " repetido");
             }
@@ -55,8 +55,8 @@ public class StaticPrimaryResolver implements PrimaryResolver {
     }
 
     @Override
-    public PrimaryLocation primaryOf(int shardId) {
-        PrimaryLocation location = primaries.get(shardId);
+    public ReplicaLocation primaryOf(int shardId) {
+        ReplicaLocation location = primaries.get(shardId);
         if (location == null) {
             throw new ShardUnavailableException("primary do shard " + shardId + " desconhecido");
         }

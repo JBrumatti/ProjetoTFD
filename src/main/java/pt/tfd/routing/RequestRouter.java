@@ -49,7 +49,7 @@ public class RequestRouter {
      */
     public Route route(long userId, boolean alreadyForwarded) {
         int targetShard = ShardMath.shardOf(userId);
-        PrimaryLocation primary = resolver.primaryOf(targetShard);
+        ReplicaLocation primary = resolver.primaryOf(targetShard);
         if (primary.shardId() == shardId && primary.replicaId() == replicaId) {
             return new Route.Local();
         }
