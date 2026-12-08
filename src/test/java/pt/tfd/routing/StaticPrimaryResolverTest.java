@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import java.net.URI;
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import pt.tfd.ReplicaLocation;
 import pt.tfd.domain.exception.ShardUnavailableException;
 
 class StaticPrimaryResolverTest {

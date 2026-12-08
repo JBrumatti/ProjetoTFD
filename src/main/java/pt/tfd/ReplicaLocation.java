@@ -1,4 +1,4 @@
-package pt.tfd.routing;
+package pt.tfd;
 
 import java.net.URI;
 

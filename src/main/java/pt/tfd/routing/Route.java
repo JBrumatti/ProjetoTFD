@@ -1,5 +1,7 @@
 package pt.tfd.routing;
 
+import pt.tfd.ReplicaLocation;
+
 /** Decisão do encaminhamento para um pedido: atender aqui ou reencaminhar ao primary. */
 public sealed interface Route {
 

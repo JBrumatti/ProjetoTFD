@@ -94,12 +94,7 @@ public class TradingService {
                 }
             };
 
-            // TODO:
-            /*
-                1) fazer um FIFO-URB e esperar por t-1 ACKs (em específico, 2 ACKs)
-                2) quando receber ACKs suficientes, desbloqueia e continua
-             */
-
+            // TODO: chamar o broadcast e esperar ele retornar true. se retornar false, aborta
 
             String tradeId = command.userId() + "-" + (ledger.tradeCount(command.userId()) + 1);
             TradeResult result = new TradeResult(tradeId, command.requestId(), command.userId(),
