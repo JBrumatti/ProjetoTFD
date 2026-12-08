@@ -38,6 +38,37 @@ Por agora o primary de cada shard é fixo (a réplica 1, ver `PRIMARIES` no `doc
 
 A porta de replicação (9000) só é acessível entre contentores.
 
+## Canais TCP entre réplicas
+
+O pacote `pt.tfd.communication` contém a base dos canais ponto a ponto fiáveis:
+
+- `ReliableTcpChannel` abre um servidor TCP e envia mensagens para outra réplica;
+- cada mensagem leva um UUID e um payload em bytes, até 16 MiB;
+- o emissor espera por um ACK e retransmite a mesma mensagem, com o mesmo UUID, se a
+  ligação falhar ou o ACK não chegar;
+- o recetor chama o handler uma vez por UUID durante a execução do processo e envia o ACK
+  depois de o handler aceitar a mensagem. Se o handler falhar, não confirma e permite uma
+  nova tentativa;
+- `PeerAddress` representa o destino e interpreta endereços no formato
+  `id@host:porta`, usado na configuração `PEERS`.
+
+**Estado atual:** o transporte e os seus testes estão implementados, mas ainda não estão
+ligados à aplicação nem à camada FIFO-URB. Assim, as réplicas do Compose ainda não trocam
+mensagens da aplicação através deste canal. A deduplicação também é mantida em memória;
+uma réplica reiniciada precisa de sincronizar o estado antes de voltar a participar.
+
+Para executar apenas os testes do canal:
+
+```bash
+scripts/mvn.sh test -Dtest=ReliableTcpChannelTest
+```
+
+No PowerShell:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts\mvn.ps1 test "-Dtest=ReliableTcpChannelTest"
+```
+
 ## Correr só uma réplica (desenvolvimento)
 
 Para trabalhar na API basta uma réplica. O Compose arranca também os 3 ZooKeeper:
