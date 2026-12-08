@@ -1,6 +1,5 @@
 package pt.tfd.routing;
 
-import pt.tfd.ReplicaLocation;
 import pt.tfd.domain.exception.ShardUnavailableException;
 
 /**

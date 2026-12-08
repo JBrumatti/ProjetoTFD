@@ -16,7 +16,6 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.util.UriComponentsBuilder;
-import pt.tfd.ReplicaLocation;
 import pt.tfd.domain.exception.ShardUnavailableException;
 
 /**

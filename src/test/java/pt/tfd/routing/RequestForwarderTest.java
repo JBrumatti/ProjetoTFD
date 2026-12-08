@@ -19,7 +19,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
-import pt.tfd.ReplicaLocation;
 import pt.tfd.api.TradeRequest;
 import pt.tfd.domain.exception.ShardUnavailableException;
 

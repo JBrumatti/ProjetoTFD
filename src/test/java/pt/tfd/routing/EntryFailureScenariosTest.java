@@ -19,7 +19,6 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.client.RestClient;
-import pt.tfd.ReplicaLocation;
 import pt.tfd.api.TradeRequest;
 
 /**
