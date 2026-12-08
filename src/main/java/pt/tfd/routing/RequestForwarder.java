@@ -71,7 +71,7 @@ public class RequestForwarder {
      * @return a resposta do primary: estado, corpo, {@code Content-Type} e {@code Retry-After}
      * @throws ShardUnavailableException se o primary não respondeu
      */
-    public ResponseEntity<byte[]> forward(ReplicaLocation primary, HttpMethod method, String path, Object body) {
+    public ResponseEntity<byte[]> forward(PrimaryLocation primary, HttpMethod method, String path, Object body) {
         Semaphore slots = inFlight.computeIfAbsent(primary.shardId(), s -> new Semaphore(maxInFlightPerShard));
         if (!slots.tryAcquire()) {
             log.warn("Demasiados pedidos em curso para o primary do shard {} ({}): {} {} recusado",
@@ -86,7 +86,7 @@ public class RequestForwarder {
         }
     }
 
-    private ResponseEntity<byte[]> send(ReplicaLocation primary, HttpMethod method, String path, Object body) {
+    private ResponseEntity<byte[]> send(PrimaryLocation primary, HttpMethod method, String path, Object body) {
         var uri = UriComponentsBuilder.fromUri(primary.httpUrl()).path(path).build().toUri();
         var request = http.method(method).uri(uri).header(FORWARDED_HEADER, "true");
         if (body != null) {

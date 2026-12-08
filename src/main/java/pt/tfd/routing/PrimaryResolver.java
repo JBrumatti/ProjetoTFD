@@ -19,5 +19,5 @@ public interface PrimaryResolver {
     /**
      * @throws ShardUnavailableException se não se conhece o primary do shard
      */
-    ReplicaLocation primaryOf(int shardId);
+    PrimaryLocation primaryOf(int shardId);
 }

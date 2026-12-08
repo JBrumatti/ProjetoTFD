@@ -8,6 +8,6 @@ public sealed interface Route {
     }
 
     /** O pedido segue para o primary do shard da conta. */
-    record Forward(ReplicaLocation primary) implements Route {
+    record Forward(PrimaryLocation primary) implements Route {
     }
 }

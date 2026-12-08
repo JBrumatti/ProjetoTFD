@@ -13,5 +13,5 @@ import java.net.URI;
  * @param replicaId identificador da réplica que é primary, dentro do shard
  * @param httpUrl   endereço base da API REST dessa réplica (ex.: {@code http://shard0-r1:8080})
  */
-public record ReplicaLocation(int shardId, int replicaId, URI httpUrl) {
+public record PrimaryLocation(int shardId, int replicaId, URI httpUrl) {
 }

@@ -44,13 +44,13 @@ class EntryFailureScenariosTest {
     @Autowired
     private ObjectMapper json;
 
-    private ReplicaLocation primary;
+    private PrimaryLocation primary;
     private RequestForwarder entryA;
     private RequestForwarder entryB;
 
     @BeforeEach
     void entries() {
-        primary = new ReplicaLocation(0, 1, URI.create("http://127.0.0.1:" + port));
+        primary = new PrimaryLocation(0, 1, URI.create("http://127.0.0.1:" + port));
         var routing = new RoutingProperties(List.of(), Duration.ofSeconds(1), Duration.ofSeconds(5), 32);
         entryA = new RequestForwarder(RestClient.builder(), routing);
         entryB = new RequestForwarder(RestClient.builder(), routing);
