@@ -84,7 +84,8 @@ class SqliteLedgerTest {
     }
 
     private ReplicaProperties replica() {
-        return new ReplicaProperties(1, 0, 9000, tempDir.toString(), List.of(), "localhost:2181");
+        return new ReplicaProperties(1, 0, 9000, tempDir.toString(), List.of(),
+                "http://localhost:8080", "localhost:2181");
     }
 
     private TradingDataProperties data() {

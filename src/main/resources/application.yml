@@ -21,11 +21,12 @@ tfd:
     data-dir: ${DATA_DIR:./data/shard${tfd.replica.shard-id}-r${tfd.replica.replica-id}}
     # Outras réplicas do mesmo shard, separadas por vírgulas: id@host:porta
     peers: ${PEERS:}
+    # Endereço acessível pelas restantes réplicas, publicado como nó efémero no ZooKeeper.
+    http-url: ${REPLICA_HTTP_URL:http://localhost:${HTTP_PORT:8080}}
     zookeeper: ${ZOOKEEPER:localhost:2181}
 
   # Encaminhamento: qualquer réplica aceita qualquer pedido e reencaminha-o ao primary do shard
-  # da conta. Provisório: o primary de cada shard é fixo (shard=réplica@url) até a coordenação
-  # publicar a liderança no ZooKeeper.
+  # da conta. PRIMARIES indica o primary inicial; com coordenação ativa, a rota vem do ZooKeeper.
   routing:
     primaries: ${PRIMARIES:0=1@http://shard0-r1:8080,1=1@http://shard1-r1:8080}
     # Um timeout não prova que o primary falhou: o pedido é recusado com 503 e o cliente repete-o.
@@ -33,6 +34,12 @@ tfd:
     read-timeout: 5s
     # Reencaminhamentos em curso por shard de destino; acima disto, 503 imediato (I15).
     max-in-flight-per-shard: 32
+
+  coordination:
+    # Ativado no Compose; os testes e execução local isolada mantêm o resolvedor estático.
+    enabled: ${ZOOKEEPER_ENABLED:false}
+    session-timeout: 10s
+    connection-timeout: 30s
 
   # Dados fixos (iguais em todas as réplicas). Cada réplica carrega só as contas do seu shard
   # (userId mod 2). Dinheiro fictício, em euros.

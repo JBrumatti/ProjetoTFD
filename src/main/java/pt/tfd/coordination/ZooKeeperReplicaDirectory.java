@@ -1,0 +1,362 @@
+package pt.tfd.coordination;
+
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.apache.zookeeper.CreateMode;
+import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.WatchedEvent;
+import org.apache.zookeeper.Watcher;
+import org.apache.zookeeper.ZooDefs;
+import org.apache.zookeeper.ZooKeeper;
+import org.apache.zookeeper.data.Stat;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.SmartLifecycle;
+import org.springframework.stereotype.Component;
+import pt.tfd.ReplicaProperties;
+import pt.tfd.domain.exception.ShardUnavailableException;
+import pt.tfd.storage.Ledger;
+import pt.tfd.routing.PrimaryLocation;
+import pt.tfd.routing.RoutingProperties;
+import pt.tfd.routing.StaticPrimaryResolver;
+
+/** Regista a réplica na sessão ZooKeeper e publica o primary inicial do shard. */
+@Component
+@ConditionalOnProperty(prefix = "tfd.coordination", name = "enabled", havingValue = "true")
+public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartLifecycle {
+
+    private static final Logger log = LoggerFactory.getLogger(ZooKeeperReplicaDirectory.class);
+    private static final String ROOT = "/tfd";
+
+    private final ReplicaProperties replica;
+    private final CoordinationProperties coordination;
+    private final StaticPrimaryResolver bootstrapPrimaries;
+    private final Ledger ledger;
+    private final AtomicBoolean running = new AtomicBoolean();
+    private final AtomicBoolean reconnecting = new AtomicBoolean();
+    private volatile boolean connected;
+    private volatile ZooKeeper client;
+    private volatile Thread electionThread;
+
+    public ZooKeeperReplicaDirectory(
+            ReplicaProperties replica,
+            CoordinationProperties coordination,
+            RoutingProperties routing,
+            Ledger ledger) {
+        this.replica = replica;
+        this.coordination = coordination;
+        this.bootstrapPrimaries = new StaticPrimaryResolver(routing);
+        this.ledger = ledger;
+    }
+
+    @Override
+    public synchronized void start() {
+        if (!running.compareAndSet(false, true)) {
+            return;
+        }
+        try {
+            connectAndRegister();
+            bootstrapInitialLeader();
+            startElectionMonitor();
+            log.info("Réplica {} do shard {} registada no ZooKeeper em {}",
+                    replica.replicaId(), replica.shardId(), replica.httpUrl());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            stop();
+            throw new IllegalStateException("Interrompido ao ligar ao ZooKeeper", exception);
+        } catch (Exception exception) {
+            stop();
+            throw new IllegalStateException("Não foi possível iniciar a coordenação ZooKeeper", exception);
+        }
+    }
+
+    private void connectAndRegister() throws Exception {
+        CountDownLatch connectedLatch = new CountDownLatch(1);
+        ZooKeeper newClient = new ZooKeeper(replica.zookeeper(),
+                Math.toIntExact(coordination.sessionTimeout().toMillis()), event -> {
+                    onEvent(event);
+                    if (event.getState() == Watcher.Event.KeeperState.SyncConnected) {
+                        connectedLatch.countDown();
+                    }
+                });
+        client = newClient;
+        if (!connectedLatch.await(coordination.connectionTimeout().toMillis(), TimeUnit.MILLISECONDS)) {
+            throw new IllegalStateException("Timeout ao ligar ao ensemble ZooKeeper");
+        }
+        connected = true;
+        ensurePersistentPath(ROOT);
+        ensurePersistentPath("/tfd/replicas");
+        ensurePersistentPath("/tfd/replicas/" + replica.shardId());
+        ensurePersistentPath("/tfd/shards");
+        ensurePersistentPath("/tfd/shards/" + replica.shardId());
+        ensurePersistentPath(ZooKeeperPaths.candidates(replica.shardId()));
+        registerLocalReplica();
+        registerLocalCandidate();
+    }
+
+    private void onEvent(WatchedEvent event) {
+        if (event.getType() == Watcher.Event.EventType.None) {
+            connected = event.getState() == Watcher.Event.KeeperState.SyncConnected;
+            if (event.getState() == Watcher.Event.KeeperState.Expired) {
+                log.error("Sessão ZooKeeper expirada para a réplica {} do shard {}; coordenação suspensa",
+                        replica.replicaId(), replica.shardId());
+                reconnectAfterExpiration();
+            }
+        }
+    }
+
+    private void reconnectAfterExpiration() {
+        if (!running.get() || !reconnecting.compareAndSet(false, true)) {
+            return;
+        }
+        Thread.ofVirtual().name("tfd-zookeeper-reconnect-" + replica.shardId() + "-" + replica.replicaId())
+                .start(() -> {
+                    try {
+                        while (running.get() && !connected) {
+                            ZooKeeper expired = client;
+                            client = null;
+                            if (expired != null) {
+                                try {
+                                    expired.close();
+                                } catch (InterruptedException exception) {
+                                    Thread.currentThread().interrupt();
+                                    return;
+                                }
+                            }
+                            try {
+                                connectAndRegister();
+                                log.info("Sessão ZooKeeper renovada para a réplica {} do shard {}; liderança não retomada",
+                                        replica.replicaId(), replica.shardId());
+                            } catch (InterruptedException exception) {
+                                Thread.currentThread().interrupt();
+                                return;
+                            } catch (Exception exception) {
+                                log.warn("Falha ao renovar sessão ZooKeeper da réplica {} do shard {}: {}",
+                                        replica.replicaId(), replica.shardId(), exception.getMessage());
+                                try {
+                                    Thread.sleep(1000);
+                                } catch (InterruptedException interrupted) {
+                                    Thread.currentThread().interrupt();
+                                    return;
+                                }
+                            }
+                        }
+                    } finally {
+                        reconnecting.set(false);
+                    }
+                });
+    }
+
+    private void ensurePersistentPath(String path) throws KeeperException, InterruptedException {
+        try {
+            client.create(path, new byte[0], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);
+        } catch (KeeperException.NodeExistsException ignored) {
+            // O caminho partilhado já foi criado por outra réplica.
+        }
+    }
+
+    private void registerLocalReplica() throws KeeperException, InterruptedException {
+        String path = ZooKeeperPaths.replica(replica.shardId(), replica.replicaId());
+        byte[] address = replica.httpUrl().getBytes(StandardCharsets.UTF_8);
+        try {
+            client.create(path, address, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL);
+        } catch (KeeperException.NodeExistsException exception) {
+            Stat existing = new Stat();
+            client.getData(path, false, existing);
+            if (existing.getEphemeralOwner() != client.getSessionId()) {
+                throw new IllegalStateException("Já existe uma sessão ativa para a réplica " + replica.replicaId()
+                        + " do shard " + replica.shardId(), exception);
+            }
+            client.setData(path, address, existing.getVersion());
+        }
+    }
+
+    private void registerLocalCandidate() throws KeeperException, InterruptedException {
+        String path = ZooKeeperPaths.candidate(replica.shardId(), replica.replicaId());
+        byte[] progress = new ReplicaProgress(replica.replicaId(), ledger.lastSequence()).encode();
+        try {
+            client.create(path, progress, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL);
+        } catch (KeeperException.NodeExistsException exception) {
+            Stat existing = new Stat();
+            client.getData(path, false, existing);
+            if (existing.getEphemeralOwner() != client.getSessionId()) {
+                throw new IllegalStateException("Já existe um candidato ativo para a réplica " + replica.replicaId(),
+                        exception);
+            }
+            client.setData(path, progress, existing.getVersion());
+        }
+    }
+
+    /** Só publica o primary inicial uma vez; após expirar, não ressuscita sem uma eleição. */
+    private void bootstrapInitialLeader() throws KeeperException, InterruptedException {
+        int initialReplica = bootstrapPrimaries.primaryOf(replica.shardId()).replicaId();
+        if (initialReplica != replica.replicaId()) {
+            return;
+        }
+        List<org.apache.zookeeper.Op> transaction = List.of(
+                org.apache.zookeeper.Op.create(ZooKeeperPaths.initialized(replica.shardId()),
+                        new byte[] {1}, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT),
+                org.apache.zookeeper.Op.create(ZooKeeperPaths.epoch(replica.shardId()),
+                        "1".getBytes(StandardCharsets.UTF_8), ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT),
+                org.apache.zookeeper.Op.create(ZooKeeperPaths.lastLeader(replica.shardId()),
+                        Integer.toString(replica.replicaId()).getBytes(StandardCharsets.UTF_8),
+                        ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT),
+                org.apache.zookeeper.Op.create(ZooKeeperPaths.leader(replica.shardId()),
+                        new LeadershipRecord(replica.replicaId(), 1).encode(),
+                        ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL));
+        try {
+            client.multi(transaction);
+            log.info("Primary inicial do shard {} publicado na época 1 (réplica {})",
+                    replica.shardId(), replica.replicaId());
+        } catch (KeeperException.NodeExistsException ignored) {
+            // O bootstrap já ocorreu. Uma eleição futura será responsável por publicar nova época.
+        }
+    }
+
+    private void startElectionMonitor() {
+        electionThread = Thread.ofVirtual()
+                .name("tfd-zookeeper-election-" + replica.shardId() + "-" + replica.replicaId())
+                .start(this::electionLoop);
+    }
+
+    private void electionLoop() {
+        while (running.get() && !Thread.currentThread().isInterrupted()) {
+            if (connected) {
+                try {
+                    registerLocalCandidate();
+                    tryElectIfLeaderAbsent();
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                } catch (Exception exception) {
+                    log.debug("Eleição do shard {} ainda não pode avançar: {}",
+                            replica.shardId(), exception.getMessage());
+                }
+            }
+            try {
+                Thread.sleep(250);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private void tryElectIfLeaderAbsent() throws KeeperException, InterruptedException {
+        int shardId = replica.shardId();
+        if (client.exists(ZooKeeperPaths.leader(shardId), false) != null) {
+            return;
+        }
+
+        Stat lastLeaderStat = new Stat();
+        int previousLeaderId = Integer.parseInt(new String(
+                client.getData(ZooKeeperPaths.lastLeader(shardId), false, lastLeaderStat), StandardCharsets.UTF_8));
+        List<ReplicaProgress> backups = new ArrayList<>();
+        for (String child : client.getChildren(ZooKeeperPaths.candidates(shardId), false)) {
+            int candidateId = Integer.parseInt(child);
+            if (candidateId != previousLeaderId) {
+                byte[] progress = client.getData(ZooKeeperPaths.candidate(shardId, candidateId), false, null);
+                backups.add(ReplicaProgress.decode(candidateId, progress));
+            }
+        }
+        var winner = LogElectionPolicy.choose(backups, previousLeaderId);
+        if (winner.isEmpty() || winner.getAsInt() != replica.replicaId()) {
+            return;
+        }
+
+        Stat epochStat = new Stat();
+        long currentEpoch = Long.parseLong(new String(
+                client.getData(ZooKeeperPaths.epoch(shardId), false, epochStat), StandardCharsets.UTF_8));
+        long nextEpoch = Math.addExact(currentEpoch, 1);
+        List<org.apache.zookeeper.Op> transaction = List.of(
+                org.apache.zookeeper.Op.setData(ZooKeeperPaths.epoch(shardId),
+                        Long.toString(nextEpoch).getBytes(StandardCharsets.UTF_8), epochStat.getVersion()),
+                org.apache.zookeeper.Op.setData(ZooKeeperPaths.lastLeader(shardId),
+                        Integer.toString(replica.replicaId()).getBytes(StandardCharsets.UTF_8),
+                        lastLeaderStat.getVersion()),
+                org.apache.zookeeper.Op.create(ZooKeeperPaths.leader(shardId),
+                        new LeadershipRecord(replica.replicaId(), nextEpoch).encode(),
+                        ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL));
+        try {
+            client.multi(transaction);
+            log.info("Réplica {} eleita primary do shard {} na época {} com os dois logs vazios",
+                    replica.replicaId(), shardId, nextEpoch);
+        } catch (KeeperException.NodeExistsException | KeeperException.BadVersionException ignored) {
+            // Outra eleição venceu ou a época mudou; a próxima ronda volta a observar o ZooKeeper.
+        }
+    }
+
+    @Override
+    public PrimaryLocation location(int shardId, int replicaId) {
+        ensureConnected();
+        try {
+            String path = ZooKeeperPaths.replica(shardId, replicaId);
+            byte[] data = client.getData(path, false, null);
+            URI address = URI.create(new String(data, StandardCharsets.UTF_8));
+            return new PrimaryLocation(shardId, replicaId, address);
+        } catch (KeeperException | InterruptedException | IllegalArgumentException exception) {
+            if (exception instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new ShardUnavailableException("endereço da réplica " + replicaId + " do shard "
+                    + shardId + " indisponível no ZooKeeper");
+        }
+    }
+
+    @Override
+    public LeadershipRecord leader(int shardId) {
+        ensureConnected();
+        try {
+            return LeadershipRecord.decode(client.getData(ZooKeeperPaths.leader(shardId), false, null));
+        } catch (KeeperException | InterruptedException | IllegalArgumentException exception) {
+            if (exception instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            throw new ShardUnavailableException("primary do shard " + shardId + " indisponível no ZooKeeper");
+        }
+    }
+
+    private void ensureConnected() {
+        if (!connected || client == null || !client.getState().isConnected()) {
+            throw new ShardUnavailableException("ligação ao ZooKeeper indisponível");
+        }
+    }
+
+    @Override
+    public synchronized void stop() {
+        running.set(false);
+        connected = false;
+        Thread monitor = electionThread;
+        if (monitor != null) {
+            monitor.interrupt();
+        }
+        ZooKeeper current = client;
+        client = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    @Override
+    public boolean isRunning() {
+        return running.get();
+    }
+
+    @Override
+    public boolean isAutoStartup() {
+        return true;
+    }
+
+    @Override
+    public int getPhase() {
+        return Integer.MIN_VALUE;
+    }
+}

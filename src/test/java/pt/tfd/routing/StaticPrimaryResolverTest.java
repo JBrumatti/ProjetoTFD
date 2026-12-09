@@ -48,4 +48,13 @@ class StaticPrimaryResolverTest {
         var resolver = new StaticPrimaryResolver(List.of("0=1@http://a:1", "1=1@http://b:1"));
         assertThatThrownBy(() -> resolver.primaryOf(7)).isInstanceOf(ShardUnavailableException.class);
     }
+
+    @Test
+    void staticRoutingCannotAuthorizeWritesWithoutReplicationReadiness() {
+        var resolver = new StaticPrimaryResolver(List.of("0=1@http://a:1", "1=1@http://b:1"));
+
+        assertThatThrownBy(resolver::assertLocalLeadership)
+                .isInstanceOf(ShardUnavailableException.class)
+                .hasMessageContaining("duas réplicas sincronizadas");
+    }
 }

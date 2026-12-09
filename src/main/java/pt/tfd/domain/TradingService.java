@@ -16,6 +16,7 @@ import pt.tfd.domain.exception.WrongShardException;
 import pt.tfd.domain.model.Portfolio;
 import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
+import pt.tfd.routing.PrimaryResolver;
 import pt.tfd.storage.Ledger;
 
 /**
@@ -42,21 +43,38 @@ public class TradingService {
     private final int shardId;
     private final Catalog catalog;
     private final Ledger ledger;
+    private final PrimaryResolver leadership;
     private final ReentrantLock writeLock = new ReentrantLock(true);
 
     @Autowired
-    public TradingService(ReplicaProperties replica, Catalog catalog, Ledger ledger) {
-        this(replica.shardId(), catalog, ledger);
+    public TradingService(ReplicaProperties replica, Catalog catalog, Ledger ledger, PrimaryResolver leadership) {
+        this(replica.shardId(), catalog, ledger, leadership);
     }
 
     public TradingService(int shardId, Catalog catalog, Ledger ledger) {
+        this(shardId, catalog, ledger, new PrimaryResolver() {
+            @Override
+            public pt.tfd.routing.PrimaryLocation primaryOf(int requestedShard) {
+                throw new UnsupportedOperationException("Resolvedor não usado pelo teste");
+            }
+
+            @Override
+            public void assertLocalLeadership() {
+                // O construtor sem coordenação existe apenas para os testes unitários do serviço.
+            }
+        });
+    }
+
+    public TradingService(int shardId, Catalog catalog, Ledger ledger, PrimaryResolver leadership) {
         this.shardId = shardId;
         this.catalog = catalog;
         this.ledger = ledger;
+        this.leadership = leadership;
     }
 
     public TradeResult execute(TradeCommand command) {
         checkShard(command.userId());
+        leadership.assertLocalLeadership();
         writeLock.lock();
         try {
             Portfolio portfolio = ledger.portfolio(command.userId())
@@ -65,6 +83,7 @@ public class TradingService {
             var previous = ledger.findByRequestId(command.userId(), command.requestId());
             if (previous.isPresent()) {
                 if (previous.get().sameParametersAs(command)) {
+                    leadership.assertLocalLeadership();
                     return previous.get();
                 }
                 throw new RequestIdConflictException(command.userId(), command.requestId());
@@ -98,6 +117,7 @@ public class TradingService {
             TradeResult result = new TradeResult(tradeId, command.requestId(), command.userId(),
                     command.side(), command.symbol(), command.quantity(), price, total, newBalance);
             ledger.commit(result);
+            leadership.assertLocalLeadership();
             return result;
         } finally {
             writeLock.unlock();
