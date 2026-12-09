@@ -29,12 +29,12 @@ public class Fifo {
     private final Ledger ledger;
 
     // Protegidos por "this".
-    private final Map<Long, ReplicationMessage> pending = new HashMap<>();
+    private final Map<Long, ReplicationMessage> pending = new HashMap<>();    // mensagens pendentes devido ao sequence number
     private long next;
     private long mySeq;
     private long epoch;
 
-    /** Escritas desta réplica à espera da sua aplicação local. */
+    // escritas à espera de serem aplicadas (pro primary)
     private final Map<ReplicationMessage.Key, CompletableFuture<Long>> waiting = new ConcurrentHashMap<>();
 
     public Fifo(Urb urb, Ledger ledger) {
@@ -51,7 +51,7 @@ public class Fifo {
      * @return completa com a sequência quando a operação foi entregue e persistida nesta réplica
      */
     public CompletableFuture<Long> broadcast(TradeResult trade) {
-        CompletableFuture<Long> applied = new CompletableFuture<>();
+        CompletableFuture<Long> applied = new CompletableFuture<>();    // future que o TradingService vai esperar
         ReplicationMessage message;
         synchronized (this) {
             long seq = Math.max(mySeq, next - 1) + 1;    // um novo primary continua o log
