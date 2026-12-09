@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /**
  * Canal TCP ponto a ponto com retransmissão até ACK e entrega única em memória.
@@ -28,22 +29,23 @@ public final class ReliableTcpChannel implements AutoCloseable {
     private static final Duration RETRY_DELAY = Duration.ofMillis(100);
 
     private final int localPort;
-    private final BiConsumer<UUID, byte[]> deliveryHandler;
+    private final Consumer<byte[]> deliveryHandler;
     private final Set<UUID> delivered = ConcurrentHashMap.newKeySet();
     private final AtomicBoolean running = new AtomicBoolean();
     private volatile ServerSocket serverSocket;
     private volatile Thread acceptThread;
 
-    public ReliableTcpChannel(int localPort, BiConsumer<UUID, byte[]> deliveryHandler) {
+    public ReliableTcpChannel(int localPort, Consumer<byte[]> deliveryHandler) {
         if (localPort < 0 || localPort > 65535) {
             throw new IllegalArgumentException("Porta TCP inválida");
         }
+        this.deliveryHandler = deliveryHandler;
         this.localPort = localPort;
-        this.deliveryHandler = java.util.Objects.requireNonNull(deliveryHandler, "deliveryHandler");
     }
 
     /** Inicia o servidor; a porta 0 permite ao sistema operativo escolher uma porta. */
     public synchronized void start() throws IOException {
+
         if (!running.compareAndSet(false, true)) {
             return;
         }
@@ -142,7 +144,7 @@ public final class ReliableTcpChannel implements AutoCloseable {
             }
             synchronized (delivered) {
                 if (!delivered.contains(messageId)) {
-                    deliveryHandler.accept(messageId, payload);
+                    deliveryHandler.accept(payload);        // sends to urb
                     delivered.add(messageId);
                 }
             }
