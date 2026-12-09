@@ -160,7 +160,8 @@ class TradingServiceTest {
             }
         };
         TradingService suspended = new TradingService(0,
-                new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger, expiredLeadership);
+                new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger, singleReplica(ledger),
+                Duration.ofSeconds(1), expiredLeadership);
 
         assertThatThrownBy(() -> suspended.execute(buy("ACME", 1, "leadership-lost")))
                 .isInstanceOf(ShardUnavailableException.class);

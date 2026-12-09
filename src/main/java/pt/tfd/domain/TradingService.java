@@ -139,8 +139,8 @@ public class TradingService {
             TradeResult result = new TradeResult(tradeId, command.requestId(), command.userId(),
                     command.side(), command.symbol(), command.quantity(), price, total, newBalance);
             // O commit no Ledger é feito pela camada FIFO, quando a entrada é entregue.
-            leadership.assertLocalLeadership();
             awaitReplication(fifoReplication.broadcast(result));
+            leadership.assertLocalLeadership();
             return result;
         } finally {
             writeLock.unlock();

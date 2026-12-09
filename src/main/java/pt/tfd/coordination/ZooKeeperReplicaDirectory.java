@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.LongConsumer;
 import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.WatchedEvent;
@@ -44,6 +45,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     private volatile ZooKeeper client;
     private volatile Thread electionThread;
     private volatile long publishedCandidateSequence = -1;
+    private final EpochNotifier epochs = new EpochNotifier();
 
     public ZooKeeperReplicaDirectory(
             ReplicaProperties replica,
@@ -56,6 +58,14 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         this.ledger = ledger;
     }
 
+    /**
+     * Regista quem quer saber das mudanças de época (por exemplo, o FIFO). Tem de ser chamado
+     * antes de {@link #start()} para não perder a época lida no arranque.
+     */
+    public void onEpochChange(LongConsumer listener) {
+        epochs.addListener(listener);
+    }
+
     @Override
     public synchronized void start() {
         if (!running.compareAndSet(false, true)) {
@@ -64,6 +74,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         try {
             connectAndRegister();
             bootstrapInitialLeader();
+            refreshEpoch();                    // num reinício, a época já existe e não é a 1
             startElectionMonitor();
             log.info("Réplica {} do shard {} registada no ZooKeeper em {}",
                     replica.replicaId(), replica.shardId(), replica.httpUrl());
@@ -238,6 +249,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                         ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL));
         try {
             client.multi(transaction);
+            epochs.publish(1);                 // só depois do multi: antes disso a época não é nossa
             log.info("Primary inicial do shard {} publicado na época 1 (réplica {})",
                     replica.shardId(), replica.replicaId());
         } catch (KeeperException.NodeExistsException ignored) {
@@ -256,6 +268,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             if (connected) {
                 try {
                     registerLocalCandidate();
+                    refreshEpoch();
                     tryElectIfLeaderAbsent();
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
@@ -270,6 +283,20 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                 Thread.currentThread().interrupt();
             }
         }
+    }
+
+    /**
+     * Lê a época atual do shard. Corre em cada ronda do ciclo (250 ms), em todas as réplicas: é
+     * assim que os backups ficam a saber de uma eleição e passam a rejeitar o líder antigo (I10).
+     */
+    private void refreshEpoch() throws KeeperException, InterruptedException {
+        byte[] data;
+        try {
+            data = client.getData(ZooKeeperPaths.epoch(replica.shardId()), false, null);
+        } catch (KeeperException.NoNodeException notYet) {
+            return;                            // o primary inicial ainda não fez o bootstrap
+        }
+        epochs.publish(Long.parseLong(new String(data, StandardCharsets.UTF_8)));
     }
 
     private void tryElectIfLeaderAbsent() throws KeeperException, InterruptedException {
@@ -319,6 +346,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                         ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL));
         try {
             client.multi(transaction);
+            epochs.publish(nextEpoch);         // instalada antes de a liderança ficar pronta a servir
             log.info("Réplica {} eleita primary do shard {} na época {} com sequência {} (backups já iguais: {})",
                     replica.replicaId(), shardId, nextEpoch, election.leaderSequence(),
                     election.backupsAlreadyMatch());
