@@ -1,22 +1,36 @@
 package pt.tfd.coordination;
 
 import java.util.List;
-import java.util.OptionalInt;
+import java.util.Optional;
 
-/** Política segura até existir comparação de prefixos para logs não vazios. */
+/** Escolhe o log mais completo e só aceita diferenças que sejam prefixos válidos. */
 final class LogElectionPolicy {
 
     private LogElectionPolicy() {
     }
 
-    static OptionalInt choose(List<ReplicaProgress> backups, int previousLeaderId) {
+    static Optional<ElectionDecision> choose(List<ReplicaProgress> backups, int previousLeaderId) {
         if (backups.size() != 2
                 || backups.stream().anyMatch(progress -> progress.replicaId() == previousLeaderId)
-                || backups.stream().anyMatch(progress -> progress.lastSequence() != 0)) {
-            return OptionalInt.empty();
+                || backups.get(0).replicaId() == backups.get(1).replicaId()) {
+            return Optional.empty();
         }
-        return backups.stream()
-                .mapToInt(ReplicaProgress::replicaId)
-                .min();
+
+        ReplicaProgress first = backups.get(0);
+        ReplicaProgress second = backups.get(1);
+        if (first.lastSequence() == second.lastSequence()) {
+            if (!first.isPrefixOf(second)) {
+                return Optional.empty();
+            }
+            return Optional.of(new ElectionDecision(
+                    Math.min(first.replicaId(), second.replicaId()), first.lastSequence(), true));
+        }
+
+        ReplicaProgress longer = first.lastSequence() > second.lastSequence() ? first : second;
+        ReplicaProgress shorter = longer == first ? second : first;
+        if (!shorter.isPrefixOf(longer)) {
+            return Optional.empty();
+        }
+        return Optional.of(new ElectionDecision(longer.replicaId(), longer.lastSequence(), false));
     }
 }

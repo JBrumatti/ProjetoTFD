@@ -23,6 +23,9 @@ public final class ZooKeeperPrimaryResolver implements PrimaryResolver {
     @Override
     public PrimaryLocation primaryOf(int shardId) {
         LeadershipRecord leader = replicas.leader(shardId);
+        if (!replicas.leadershipReady(shardId, leader.epoch())) {
+            throw new ShardUnavailableException("o primary eleito ainda não sincronizou o backup do shard " + shardId);
+        }
         PrimaryLocation location = replicas.location(shardId, leader.replicaId());
         if (location == null) {
             throw new ShardUnavailableException("endereço do primary do shard " + shardId + " desconhecido");
@@ -35,6 +38,9 @@ public final class ZooKeeperPrimaryResolver implements PrimaryResolver {
         LeadershipRecord leader = replicas.leader(localReplica.shardId());
         if (leader.replicaId() != localReplica.replicaId()) {
             throw new ShardUnavailableException("esta réplica já não é primary na época " + leader.epoch());
+        }
+        if (!replicas.leadershipReady(localReplica.shardId(), leader.epoch())) {
+            throw new ShardUnavailableException("o primary eleito ainda não sincronizou o backup");
         }
         replicas.location(localReplica.shardId(), localReplica.replicaId());
         if (!replicas.hasSynchronizedWriteQuorum(localReplica.shardId())) {

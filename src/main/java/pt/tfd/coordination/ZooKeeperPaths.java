@@ -13,6 +13,10 @@ final class ZooKeeperPaths {
         return "/tfd/shards/" + shardId + "/leader";
     }
 
+    static String readiness(int shardId) {
+        return "/tfd/shards/" + shardId + "/leader-ready";
+    }
+
     static String epoch(int shardId) {
         return "/tfd/shards/" + shardId + "/epoch";
     }

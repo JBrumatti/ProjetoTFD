@@ -122,10 +122,15 @@ Os agentes não devem decidir estes pontos sozinhos.
 2. **Falhas com reinício vs. URB.** O URB das aulas assume que os processos falham e
    não voltam. Como as réplicas podem reiniciar, é preciso definir o que cada réplica
    grava em disco antes de reconhecer uma mensagem e o que recupera ao reiniciar.
-3. **Números de sequência entre épocas.** Continuam a partir do último número ou
-   recomeçam a cada época? Como se distingue a entrada 7 da época 7 da entrada 7 da época 8?
-4. **Hipótese do prefixo.** O relatório assume que o log da réplica atrasada é um
-   prefixo do outro. Como é verificado, e o que acontece se não for?
+3. **Números de sequência entre épocas — decidido pelo grupo.** A sequência continua
+   globalmente por shard; a época é um campo separado da liderança. Assim, a entrada 7
+   continua a ser a entrada 7 depois de uma mudança de época.
+4. **Hipótese do prefixo — decidido pelo grupo.** Cada candidato publica no ZooKeeper a
+   sequência e hashes SHA-256 cumulativos das entradas, sem publicar os dados das contas.
+   Comparam-se os hashes na sequência do log mais curto. Se coincidirem, esse log é prefixo
+   do mais longo; vence o mais completo e, em empate, o identificador mais baixo. Se não
+   coincidirem, ou o resumo exceder o limite seguro do ZooKeeper, não há eleição. Um primary
+   eleito com o log mais longo não serve pedidos até o backup atrasado estar sincronizado (I13).
 5. **Onde corre o encaminhamento e como deixa de ser ponto único de falha?** O relatório
    diz que "a API encaminha o pedido para o primary", mas não diz onde corre o
    encaminhamento nem quantas instâncias há. Se houver uma única instância, é um ponto

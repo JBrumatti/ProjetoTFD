@@ -43,6 +43,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     private volatile boolean connected;
     private volatile ZooKeeper client;
     private volatile Thread electionThread;
+    private volatile long publishedCandidateSequence = -1;
 
     public ZooKeeperReplicaDirectory(
             ReplicaProperties replica,
@@ -104,6 +105,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         if (event.getType() == Watcher.Event.EventType.None) {
             connected = event.getState() == Watcher.Event.KeeperState.SyncConnected;
             if (event.getState() == Watcher.Event.KeeperState.Expired) {
+                publishedCandidateSequence = -1;
                 log.error("Sessão ZooKeeper expirada para a réplica {} do shard {}; coordenação suspensa",
                         replica.replicaId(), replica.shardId());
                 reconnectAfterExpiration();
@@ -177,9 +179,22 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         }
     }
 
-    private void registerLocalCandidate() throws KeeperException, InterruptedException {
+    private synchronized void registerLocalCandidate() throws KeeperException, InterruptedException {
         String path = ZooKeeperPaths.candidate(replica.shardId(), replica.replicaId());
-        byte[] progress = new ReplicaProgress(replica.replicaId(), ledger.lastSequence()).encode();
+        Stat current = client.exists(path, false);
+        if (current != null && current.getEphemeralOwner() == client.getSessionId()
+                && publishedCandidateSequence == ledger.lastSequence()) {
+            return;
+        }
+        byte[] progress;
+        ReplicaProgress snapshot;
+        try {
+            snapshot = ReplicaProgress.fromLog(replica.replicaId(), ledger.logEntries());
+            progress = snapshot.encode();
+        } catch (IllegalStateException exception) {
+            removeLocalCandidate(path);
+            throw exception;
+        }
         try {
             client.create(path, progress, ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL);
         } catch (KeeperException.NodeExistsException exception) {
@@ -190,6 +205,14 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                         exception);
             }
             client.setData(path, progress, existing.getVersion());
+        }
+        publishedCandidateSequence = snapshot.lastSequence();
+    }
+
+    private void removeLocalCandidate(String path) throws KeeperException, InterruptedException {
+        Stat stat = client.exists(path, false);
+        if (stat != null && stat.getEphemeralOwner() == client.getSessionId()) {
+            client.delete(path, stat.getVersion());
         }
     }
 
@@ -207,6 +230,9 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                 org.apache.zookeeper.Op.create(ZooKeeperPaths.lastLeader(replica.shardId()),
                         Integer.toString(replica.replicaId()).getBytes(StandardCharsets.UTF_8),
                         ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT),
+                org.apache.zookeeper.Op.create(ZooKeeperPaths.readiness(replica.shardId()),
+                        new LeadershipReadiness(1, true).encode(), ZooDefs.Ids.OPEN_ACL_UNSAFE,
+                        CreateMode.PERSISTENT),
                 org.apache.zookeeper.Op.create(ZooKeeperPaths.leader(replica.shardId()),
                         new LeadershipRecord(replica.replicaId(), 1).encode(),
                         ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL));
@@ -260,31 +286,42 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             int candidateId = Integer.parseInt(child);
             if (candidateId != previousLeaderId) {
                 byte[] progress = client.getData(ZooKeeperPaths.candidate(shardId, candidateId), false, null);
-                backups.add(ReplicaProgress.decode(candidateId, progress));
+                ReplicaProgress candidate = ReplicaProgress.decode(progress);
+                if (candidate.replicaId() != candidateId) {
+                    throw new IllegalStateException("Identidade do candidato não corresponde ao nó ZooKeeper");
+                }
+                backups.add(candidate);
             }
         }
-        var winner = LogElectionPolicy.choose(backups, previousLeaderId);
-        if (winner.isEmpty() || winner.getAsInt() != replica.replicaId()) {
+        var decision = LogElectionPolicy.choose(backups, previousLeaderId);
+        if (decision.isEmpty() || decision.orElseThrow().leaderReplicaId() != replica.replicaId()) {
             return;
         }
+        ElectionDecision election = decision.orElseThrow();
 
         Stat epochStat = new Stat();
         long currentEpoch = Long.parseLong(new String(
                 client.getData(ZooKeeperPaths.epoch(shardId), false, epochStat), StandardCharsets.UTF_8));
         long nextEpoch = Math.addExact(currentEpoch, 1);
+        Stat readinessStat = new Stat();
+        client.getData(ZooKeeperPaths.readiness(shardId), false, readinessStat);
         List<org.apache.zookeeper.Op> transaction = List.of(
                 org.apache.zookeeper.Op.setData(ZooKeeperPaths.epoch(shardId),
                         Long.toString(nextEpoch).getBytes(StandardCharsets.UTF_8), epochStat.getVersion()),
                 org.apache.zookeeper.Op.setData(ZooKeeperPaths.lastLeader(shardId),
                         Integer.toString(replica.replicaId()).getBytes(StandardCharsets.UTF_8),
                         lastLeaderStat.getVersion()),
+                org.apache.zookeeper.Op.setData(ZooKeeperPaths.readiness(shardId),
+                        new LeadershipReadiness(nextEpoch, election.backupsAlreadyMatch()).encode(),
+                        readinessStat.getVersion()),
                 org.apache.zookeeper.Op.create(ZooKeeperPaths.leader(shardId),
                         new LeadershipRecord(replica.replicaId(), nextEpoch).encode(),
                         ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL));
         try {
             client.multi(transaction);
-            log.info("Réplica {} eleita primary do shard {} na época {} com os dois logs vazios",
-                    replica.replicaId(), shardId, nextEpoch);
+            log.info("Réplica {} eleita primary do shard {} na época {} com sequência {} (backups já iguais: {})",
+                    replica.replicaId(), shardId, nextEpoch, election.leaderSequence(),
+                    election.backupsAlreadyMatch());
         } catch (KeeperException.NodeExistsException | KeeperException.BadVersionException ignored) {
             // Outra eleição venceu ou a época mudou; a próxima ronda volta a observar o ZooKeeper.
         }
@@ -317,6 +354,21 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                 Thread.currentThread().interrupt();
             }
             throw new ShardUnavailableException("primary do shard " + shardId + " indisponível no ZooKeeper");
+        }
+    }
+
+    @Override
+    public boolean leadershipReady(int shardId, long epoch) {
+        ensureConnected();
+        try {
+            LeadershipReadiness readiness = LeadershipReadiness.decode(
+                    client.getData(ZooKeeperPaths.readiness(shardId), false, null));
+            return readiness.epoch() == epoch && readiness.ready();
+        } catch (KeeperException | InterruptedException | IllegalArgumentException exception) {
+            if (exception instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return false;
         }
     }
 

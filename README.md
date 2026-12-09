@@ -36,16 +36,17 @@ shard da conta, reencaminha o pedido para ele e devolve a resposta dele. Se o pr
 responder, devolve 503 e o pedido pode ser repetido noutra réplica com o mesmo `requestId`.
 No Compose, cada réplica publica o seu endereço HTTP em `/tfd/replicas/{shardId}/{replicaId}`,
 um nó efémero do ZooKeeper. O primary é publicado em `/tfd/shards/{shardId}/leader`, também
-efémero, com o identificador da réplica e a época. O resolvedor consulta esses nós; se a sessão
-ZooKeeper não estiver ligada ou um nó necessário não existir, o pedido recebe 503. O ZooKeeper
-guarda coordenação e localização, nunca os dados das contas.
+efémero, com o identificador da réplica e a época. A prontidão do novo primary fica em
+`/tfd/shards/{shardId}/leader-ready`. Os candidatos publicam apenas a sequência e hashes
+cumulativos do log, não os dados das contas. Se a sessão ZooKeeper não estiver ligada, a
+liderança não estiver pronta ou um nó necessário não existir, o pedido recebe 503.
 
 **Estado atual da coordenação:** `PRIMARIES` indica o primary inicial, publicado na época 1.
-Quando a sessão expira, os dois backups podem eleger um novo primary e avançar a época se ambos
-anunciarem logs vazios; em empate, ganha o identificador mais baixo. Para logs não vazios, a
-eleição fica suspensa: os canais TCP ainda não replicam operações e o código não consegue
-comparar prefixos de logs. A regra completa, quando a replicação estiver ligada, escolhe o log
-persistido mais completo, valida que o outro é seu prefixo e sincroniza o backup antes de servir.
+Quando a sessão expira, os dois backups comparam os hashes cumulativos dos logs. Se um log for
+prefixo do outro, vence o mais completo; se forem iguais, vence o identificador mais baixo. Se
+os logs divergirem, não há eleição. Quando o vencedor tiver entradas que faltam ao outro backup,
+o ZooKeeper regista o novo líder e a época, mas mantém a liderança não pronta: o serviço devolve
+503 até o backup ser sincronizado. A transferência do log ainda não está ligada aos canais TCP.
 A sequência das operações continua global por shard.
 
 **Escritas:** enquanto a replicação não confirmar persistência em duas réplicas sincronizadas,
@@ -141,9 +142,8 @@ invariantes estão em [`docs/invariants.md`](docs/invariants.md).
 ## Demonstração da coordenação ZooKeeper
 
 Este cenário demonstra o registo das réplicas, o primary inicial e a eleição depois de o primary
-morrer. Corre os comandos no PowerShell, na pasta do projeto. A eleição atual só avança quando
-os dois backups têm logs vazios; compras e vendas devolvem 503 enquanto a replicação não estiver
-ligada.
+morrer. Corre os comandos no PowerShell, na pasta do projeto. Este cenário começa com logs vazios;
+compras e vendas devolvem 503 enquanto a replicação não confirmar persistência em duas réplicas.
 
 Arranca o sistema e confirma que os serviços estão ativos:
 
@@ -172,9 +172,9 @@ quit
 ```
 
 No primeiro arranque, espera encontrar as réplicas `[1, 2, 3]`, o endereço
-`http://shard0-r1:8080`, o primary `1:1`, a época `1` e os candidatos `[1, 2, 3]`. Os dois
-últimos comandos devem mostrar `0`, indicando que os logs dos backups estão vazios. `quit`
-fecha apenas o cliente ZooKeeper.
+`http://shard0-r1:8080`, o primary `1:1`, a época `1` e os candidatos `[1, 2, 3]`. Cada candidato
+mostra o identificador, a sequência do log e os hashes cumulativos; a sequência deve ser `0`.
+`quit` fecha apenas o cliente ZooKeeper.
 
 Agora mata o primary 1 do shard 0. Espera 15 segundos para a sessão expirar:
 

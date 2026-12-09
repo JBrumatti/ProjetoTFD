@@ -9,6 +9,8 @@ public interface ReplicaDirectory {
 
     LeadershipRecord leader(int shardId);
 
+    boolean leadershipReady(int shardId, long epoch);
+
     /** Só é verdadeiro quando o módulo de replicação confirmou persistência em duas réplicas. */
     default boolean hasSynchronizedWriteQuorum(int shardId) {
         return false;

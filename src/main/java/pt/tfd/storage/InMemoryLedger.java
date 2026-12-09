@@ -26,6 +26,7 @@ public class InMemoryLedger implements Ledger {
     private static final Logger log = LoggerFactory.getLogger(InMemoryLedger.class);
 
     private final Map<Long, AccountState> accounts = new HashMap<>();
+    private final List<SequencedTrade> logEntries = new ArrayList<>();
     private long lastSequence;
 
     /** Cria o estado com as contas de {@code seeds} cujo shard é {@code shardId}. */
@@ -102,12 +103,19 @@ public class InMemoryLedger implements Ledger {
         }
         account.trades.add(result);
         account.byRequestId.put(result.requestId(), result);
-        return ++lastSequence;
+        long sequence = ++lastSequence;
+        logEntries.add(new SequencedTrade(sequence, result));
+        return sequence;
     }
 
     @Override
     public synchronized long lastSequence() {
         return lastSequence;
+    }
+
+    @Override
+    public synchronized List<SequencedTrade> logEntries() {
+        return List.copyOf(logEntries);
     }
 
     private static final class AccountState {

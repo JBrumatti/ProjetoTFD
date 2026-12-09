@@ -149,6 +149,23 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    @Override
+    public synchronized List<SequencedTrade> logEntries() {
+        List<SequencedTrade> entries = new ArrayList<>();
+        try (Connection connection = openConnection();
+             PreparedStatement statement = connection.prepareStatement(
+                     "SELECT sequence, trade_id, request_id, user_id, side, symbol, quantity, price, total, balance "
+                             + "FROM trades ORDER BY sequence");
+             ResultSet rows = statement.executeQuery()) {
+            while (rows.next()) {
+                entries.add(new SequencedTrade(rows.getLong("sequence"), readTrade(rows)));
+            }
+            return List.copyOf(entries);
+        } catch (SQLException e) {
+            throw storageFailure("ler log persistido", e);
+        }
+    }
+
     private void initialize(int shardId, List<TradingDataProperties.AccountSeed> seeds) {
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
             setJournalMode(connection);

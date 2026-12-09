@@ -47,6 +47,7 @@ class SqliteLedgerTest {
         assertThat(reopenedLedger.trades(ACCOUNT)).containsExactly(first);
         assertThat(reopenedLedger.findByRequestId(ACCOUNT, REQUEST_ID)).contains(first);
         assertThat(reopenedLedger.lastSequence()).isEqualTo(1);
+        assertThat(reopenedLedger.logEntries()).containsExactly(new SequencedTrade(1, first));
     }
 
     @Test

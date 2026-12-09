@@ -18,6 +18,7 @@ class ZooKeeperPrimaryResolverTest {
     void resolvesPublishedLeaderAndItsEphemeralAddress() {
         ReplicaDirectory directory = mock(ReplicaDirectory.class);
         when(directory.leader(0)).thenReturn(new LeadershipRecord(2, 8));
+        when(directory.leadershipReady(0, 8)).thenReturn(true);
         when(directory.location(0, 2))
                 .thenReturn(new PrimaryLocation(0, 2, URI.create("http://shard0-r2:8080")));
 
@@ -34,6 +35,7 @@ class ZooKeeperPrimaryResolverTest {
     void suspendsWritesWhenReplicationCannotProveTwoSynchronizedReplicas() {
         ReplicaDirectory directory = mock(ReplicaDirectory.class);
         when(directory.leader(0)).thenReturn(new LeadershipRecord(1, 1));
+        when(directory.leadershipReady(0, 1)).thenReturn(true);
         when(directory.location(0, 1))
                 .thenReturn(new PrimaryLocation(0, 1, URI.create("http://shard0-r1:8080")));
         var local = new ReplicaProperties(1, 0, 9000, "target/test-data", List.of(),
@@ -42,5 +44,18 @@ class ZooKeeperPrimaryResolverTest {
         assertThatThrownBy(() -> new ZooKeeperPrimaryResolver(directory, local).assertLocalLeadership())
                 .isInstanceOf(ShardUnavailableException.class)
                 .hasMessageContaining("duas réplicas sincronizadas");
+    }
+
+    @Test
+    void doesNotRouteTrafficToLeaderBeforeBackupSynchronization() {
+        ReplicaDirectory directory = mock(ReplicaDirectory.class);
+        when(directory.leader(0)).thenReturn(new LeadershipRecord(2, 8));
+        when(directory.leadershipReady(0, 8)).thenReturn(false);
+        var local = new ReplicaProperties(1, 0, 9000, "target/test-data", List.of(),
+                "http://shard0-r1:8080", "localhost:2181");
+
+        assertThatThrownBy(() -> new ZooKeeperPrimaryResolver(directory, local).primaryOf(0))
+                .isInstanceOf(ShardUnavailableException.class)
+                .hasMessageContaining("ainda não sincronizou");
     }
 }
