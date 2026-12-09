@@ -22,5 +22,6 @@ class TfdApplicationTests {
         assertThat(props.replicaId()).isEqualTo(2);
         assertThat(props.shardId()).isEqualTo(1);
         assertThat(props.peers()).containsExactly("1@shard1-r1:9000", "3@shard1-r3:9000");
+        assertThat(props.httpUrl()).isEqualTo("http://localhost:8080");
     }
 }

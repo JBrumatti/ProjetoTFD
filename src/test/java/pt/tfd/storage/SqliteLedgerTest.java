@@ -51,6 +51,7 @@ class SqliteLedgerTest {
         assertThat(reopenedLedger.trades(ACCOUNT)).containsExactly(first);
         assertThat(reopenedLedger.findByRequestId(ACCOUNT, REQUEST_ID)).contains(first);
         assertThat(reopenedLedger.lastSequence()).isEqualTo(1);
+        assertThat(reopenedLedger.logEntries()).containsExactly(new SequencedTrade(1, first));
     }
 
     @Test
@@ -90,7 +91,8 @@ class SqliteLedgerTest {
     }
 
     private ReplicaProperties replica() {
-        return new ReplicaProperties(1, 0, 9000, tempDir.toString(), List.of(), "localhost:2181");
+        return new ReplicaProperties(1, 0, 9000, tempDir.toString(), List.of(),
+                "http://localhost:8080", "localhost:2181");
     }
 
     private TradingDataProperties data() {

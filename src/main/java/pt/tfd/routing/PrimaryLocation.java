@@ -12,6 +12,11 @@ import java.net.URI;
  * @param shardId   shard
  * @param replicaId identificador da réplica que é primary, dentro do shard
  * @param httpUrl   endereço base da API REST dessa réplica (ex.: {@code http://shard0-r1:8080})
+ * @param epoch     época publicada pelo ZooKeeper (0 no modo estático)
  */
-public record PrimaryLocation(int shardId, int replicaId, URI httpUrl) {
+public record PrimaryLocation(int shardId, int replicaId, URI httpUrl, long epoch) {
+
+    public PrimaryLocation(int shardId, int replicaId, URI httpUrl) {
+        this(shardId, replicaId, httpUrl, 0);
+    }
 }

@@ -16,6 +16,7 @@ import org.springframework.validation.annotation.Validated;
  * @param replicationPort porta TCP dos canais ponto a ponto entre réplicas
  * @param dataDir         diretório do armazenamento local (um volume por réplica)
  * @param peers           as outras réplicas do mesmo shard, no formato {@code id@host:porta}
+ * @param httpUrl         endereço HTTP desta réplica, publicado no ZooKeeper
  * @param zookeeper       string de ligação ao ensemble ZooKeeper ({@code host:porta,...})
  */
 @Validated
@@ -26,5 +27,6 @@ public record ReplicaProperties(
         @Min(1) int replicationPort,
         @NotBlank String dataDir,
         @NotNull List<String> peers,
+        @NotBlank String httpUrl,
         @NotBlank String zookeeper) {
 }

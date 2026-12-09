@@ -20,6 +20,7 @@ import pt.tfd.domain.exception.InsufficientFundsException;
 import pt.tfd.domain.exception.InsufficientSharesException;
 import pt.tfd.domain.exception.InvalidQuantityException;
 import pt.tfd.domain.exception.RequestIdConflictException;
+import pt.tfd.domain.exception.ShardUnavailableException;
 import pt.tfd.domain.exception.UnknownSymbolException;
 import pt.tfd.domain.exception.WrongShardException;
 import pt.tfd.domain.model.Portfolio;
@@ -29,6 +30,7 @@ import pt.tfd.domain.model.TradeResult;
 import pt.tfd.replication.urb.Fifo;
 import pt.tfd.replication.urb.Urb;
 import pt.tfd.storage.InMemoryLedger;
+import pt.tfd.routing.PrimaryResolver;
 
 class TradingServiceTest {
 
@@ -142,6 +144,28 @@ class TradingServiceTest {
         assertThatThrownBy(() -> service.portfolio(43)).isInstanceOf(WrongShardException.class);
         assertThatThrownBy(() -> service.execute(new TradeCommand(43, Side.BUY, "ACME", 1, "r1")))
                 .isInstanceOf(WrongShardException.class);
+    }
+
+    @Test
+    void leadershipLossPreventsWriteBeforeItTouchesTheLedger() {
+        PrimaryResolver expiredLeadership = new PrimaryResolver() {
+            @Override
+            public pt.tfd.routing.PrimaryLocation primaryOf(int shardId) {
+                throw new UnsupportedOperationException("Não usado");
+            }
+
+            @Override
+            public void assertLocalLeadership() {
+                throw new ShardUnavailableException("sessão ZooKeeper perdida");
+            }
+        };
+        TradingService suspended = new TradingService(0,
+                new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger, expiredLeadership);
+
+        assertThatThrownBy(() -> suspended.execute(buy("ACME", 1, "leadership-lost")))
+                .isInstanceOf(ShardUnavailableException.class);
+        assertThat(ledger.lastSequence()).isZero();
+        assertThat(ledger.trades(ACCOUNT)).isEmpty();
     }
 
     @Test

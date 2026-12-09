@@ -7,12 +7,14 @@ import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import pt.tfd.domain.ShardMath;
 import pt.tfd.domain.exception.ShardUnavailableException;
 
 /**
- * Primary fixo por shard, lido da configuração ({@code tfd.routing.primaries}).
+ * Primary inicial por shard, lido da configuração ({@code tfd.routing.primaries}). Também serve
+ * de bootstrap para o primeiro registo no ZooKeeper.
  *
  * <p><b>Provisório:</b> enquanto não houver coordenação nem failover, o primary de cada shard
  * não muda. Será substituído por uma implementação que lê a liderança do ZooKeeper.
@@ -21,6 +23,7 @@ import pt.tfd.domain.exception.ShardUnavailableException;
  * no primeiro pedido.
  */
 @Component
+@ConditionalOnProperty(prefix = "tfd.coordination", name = "enabled", havingValue = "false", matchIfMissing = true)
 public class StaticPrimaryResolver implements PrimaryResolver {
 
     private static final Pattern ENTRY = Pattern.compile("(\\d+)=(\\d+)@(https?://\\S+)");
@@ -61,5 +64,11 @@ public class StaticPrimaryResolver implements PrimaryResolver {
             throw new ShardUnavailableException("primary do shard " + shardId + " desconhecido");
         }
         return location;
+    }
+
+    @Override
+    public void assertLocalLeadership() {
+        throw new ShardUnavailableException(
+                "a coordenação estática não comprova duas réplicas sincronizadas; escritas suspensas");
     }
 }

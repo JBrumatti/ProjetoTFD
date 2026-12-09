@@ -22,6 +22,7 @@ import pt.tfd.domain.exception.WrongShardException;
 import pt.tfd.domain.model.Portfolio;
 import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
+import pt.tfd.routing.PrimaryResolver;
 import pt.tfd.replication.urb.Fifo;
 import pt.tfd.storage.Ledger;
 
@@ -55,26 +56,44 @@ public class TradingService {
     private final int shardId;
     private final Catalog catalog;
     private final Ledger ledger;
+    private final PrimaryResolver leadership;
     private final ReentrantLock writeLock = new ReentrantLock(true);
     private final Fifo fifoReplication;
     private final Duration replicationTimeout;
 
     @Autowired
-    public TradingService(ReplicaProperties replica, Catalog catalog, Ledger ledger, Fifo fifoReplication) {
-        this(replica.shardId(), catalog, ledger, fifoReplication, REPLICATION_TIMEOUT);
+    public TradingService(ReplicaProperties replica, Catalog catalog, Ledger ledger, Fifo fifoReplication, PrimaryResolver leadership) {
+        this(replica.shardId(), catalog, ledger, fifoReplication, REPLICATION_TIMEOUT, leadership);
     }
 
     public TradingService(int shardId, Catalog catalog, Ledger ledger, Fifo fifoReplication,
                           Duration replicationTimeout) {
+        this(shardId, catalog, ledger, fifoReplication, replicationTimeout, new PrimaryResolver() {
+            @Override
+            public pt.tfd.routing.PrimaryLocation primaryOf(int requestedShard) {
+                throw new UnsupportedOperationException("Resolvedor não usado pelo teste");
+            }
+
+            @Override
+            public void assertLocalLeadership() {
+                // O construtor sem coordenação existe apenas para os testes unitários do serviço.
+            }
+        });
+    }
+
+    public TradingService(int shardId, Catalog catalog, Ledger ledger, Fifo fifoReplication,
+                          Duration replicationTimeout, PrimaryResolver leadership) {
         this.shardId = shardId;
         this.catalog = catalog;
         this.ledger = ledger;
         this.fifoReplication = fifoReplication;
         this.replicationTimeout = replicationTimeout;
+        this.leadership = leadership;
     }
 
     public TradeResult execute(TradeCommand command) {
         checkShard(command.userId());
+        leadership.assertLocalLeadership();
         writeLock.lock();
         try {
             if (fifoReplication.hasUndeliveredBroadcasts()) {
@@ -86,6 +105,7 @@ public class TradingService {
             var previous = ledger.findByRequestId(command.userId(), command.requestId());
             if (previous.isPresent()) {
                 if (previous.get().sameParametersAs(command)) {
+                    leadership.assertLocalLeadership();
                     return previous.get();
                 }
                 throw new RequestIdConflictException(command.userId(), command.requestId());
@@ -119,6 +139,7 @@ public class TradingService {
             TradeResult result = new TradeResult(tradeId, command.requestId(), command.userId(),
                     command.side(), command.symbol(), command.quantity(), price, total, newBalance);
             // O commit no Ledger é feito pela camada FIFO, quando a entrada é entregue.
+            leadership.assertLocalLeadership();
             awaitReplication(fifoReplication.broadcast(result));
             return result;
         } finally {

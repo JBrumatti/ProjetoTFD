@@ -59,8 +59,9 @@ x-replica: &replica
     REPLICATION_PORT: "9000"
     DATA_DIR: /data
     ZOOKEEPER: zk1:2181,zk2:2181,zk3:2181
+    ZOOKEEPER_ENABLED: "true"
     # Qualquer réplica aceita qualquer pedido e reencaminha-o ao primary do shard da conta.
-    # Provisório: primary fixo (shard=réplica@url) até haver coordenação pelo ZooKeeper.
+    # Primary inicial por shard. O ZooKeeper publica o primary e o respetivo endereço.
     PRIMARIES: 0=1@http://shard0-r1:8080,1=1@http://shard1-r1:8080
 
 services:
@@ -69,38 +70,38 @@ services:
     <<: *zookeeper
     hostname: zk1
     environment: { <<: *zk-env, ZOO_MY_ID: "1" }
-    ports: ["2181:2181"]
+    ports: ["32181:2181"]
     volumes: [zk1-data:/data, zk1-datalog:/datalog]
   zk2:
     <<: *zookeeper
     hostname: zk2
     environment: { <<: *zk-env, ZOO_MY_ID: "2" }
-    ports: ["2182:2181"]
+    ports: ["32182:2181"]
     volumes: [zk2-data:/data, zk2-datalog:/datalog]
   zk3:
     <<: *zookeeper
     hostname: zk3
     environment: { <<: *zk-env, ZOO_MY_ID: "3" }
-    ports: ["2183:2181"]
+    ports: ["32183:2181"]
     volumes: [zk3-data:/data, zk3-datalog:/datalog]
 
   # ---------------- Shard 0 ----------------
   shard0-r1:
     <<: *replica
     hostname: shard0-r1
-    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "1", PEERS: "2@shard0-r2:9000,3@shard0-r3:9000" }
+    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "1", REPLICA_HTTP_URL: "http://shard0-r1:8080", PEERS: "2@shard0-r2:9000,3@shard0-r3:9000" }
     ports: ["8001:8080"]
     volumes: [shard0-r1-data:/data]
   shard0-r2:
     <<: *replica
     hostname: shard0-r2
-    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "2", PEERS: "1@shard0-r1:9000,3@shard0-r3:9000" }
+    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "2", REPLICA_HTTP_URL: "http://shard0-r2:8080", PEERS: "1@shard0-r1:9000,3@shard0-r3:9000" }
     ports: ["8002:8080"]
     volumes: [shard0-r2-data:/data]
   shard0-r3:
     <<: *replica
     hostname: shard0-r3
-    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "3", PEERS: "1@shard0-r1:9000,2@shard0-r2:9000" }
+    environment: { <<: *replica-env, SHARD_ID: "0", REPLICA_ID: "3", REPLICA_HTTP_URL: "http://shard0-r3:8080", PEERS: "1@shard0-r1:9000,2@shard0-r2:9000" }
     ports: ["8003:8080"]
     volumes: [shard0-r3-data:/data]
 
@@ -108,19 +109,19 @@ services:
   shard1-r1:
     <<: *replica
     hostname: shard1-r1
-    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "1", PEERS: "2@shard1-r2:9000,3@shard1-r3:9000" }
+    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "1", REPLICA_HTTP_URL: "http://shard1-r1:8080", PEERS: "2@shard1-r2:9000,3@shard1-r3:9000" }
     ports: ["8011:8080"]
     volumes: [shard1-r1-data:/data]
   shard1-r2:
     <<: *replica
     hostname: shard1-r2
-    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "2", PEERS: "1@shard1-r1:9000,3@shard1-r3:9000" }
+    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "2", REPLICA_HTTP_URL: "http://shard1-r2:8080", PEERS: "1@shard1-r1:9000,3@shard1-r3:9000" }
     ports: ["8012:8080"]
     volumes: [shard1-r2-data:/data]
   shard1-r3:
     <<: *replica
     hostname: shard1-r3
-    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "3", PEERS: "1@shard1-r1:9000,2@shard1-r2:9000" }
+    environment: { <<: *replica-env, SHARD_ID: "1", REPLICA_ID: "3", REPLICA_HTTP_URL: "http://shard1-r3:8080", PEERS: "1@shard1-r1:9000,2@shard1-r2:9000" }
     ports: ["8013:8080"]
     volumes: [shard1-r3-data:/data]
 

@@ -23,7 +23,7 @@ docker compose down -v           # parar e apagar os dados
 |---|---|
 | Shard 0: `shard0-r1`, `shard0-r2`, `shard0-r3` | 8001, 8002, 8003 |
 | Shard 1: `shard1-r1`, `shard1-r2`, `shard1-r3` | 8011, 8012, 8013 |
-| ZooKeeper: `zk1`, `zk2`, `zk3` | 2181, 2182, 2183 |
+| ZooKeeper: `zk1`, `zk2`, `zk3` | 32181, 32182, 32183 (no contentor, todos usam 2181) |
 
 Cada réplica expõe:
 
@@ -34,7 +34,25 @@ Cada réplica expõe:
 Qualquer réplica aceita pedidos de qualquer conta (Active-Active): se não for o primary do
 shard da conta, reencaminha o pedido para ele e devolve a resposta dele. Se o primary não
 responder, devolve 503 e o pedido pode ser repetido noutra réplica com o mesmo `requestId`.
-Por agora o primary de cada shard é fixo (a réplica 1, ver `PRIMARIES` no `docker-compose.yml`).
+No Compose, cada réplica publica o seu endereço HTTP em `/tfd/replicas/{shardId}/{replicaId}`,
+um nó efémero do ZooKeeper. O primary é publicado em `/tfd/shards/{shardId}/leader`, também
+efémero, com o identificador da réplica e a época. A prontidão do novo primary fica em
+`/tfd/shards/{shardId}/leader-ready`. Os candidatos publicam apenas a sequência e hashes
+cumulativos do log, não os dados das contas. Se a sessão ZooKeeper não estiver ligada, a
+liderança não estiver pronta ou um nó necessário não existir, o pedido recebe 503.
+
+**Estado atual da coordenação:** `PRIMARIES` indica o primary inicial, publicado na época 1.
+Quando a sessão expira, os dois backups comparam os hashes cumulativos dos logs. Se um log for
+prefixo do outro, vence o mais completo; se forem iguais, vence o identificador mais baixo. Se
+os logs divergirem, não há eleição. Quando o vencedor tiver entradas que faltam ao outro backup,
+o ZooKeeper regista o novo líder e a época, mas mantém a liderança não pronta: o serviço devolve
+503 até o backup ser sincronizado. A transferência do log ainda não está ligada aos canais TCP.
+A sequência das operações continua global por shard.
+
+**Escritas:** enquanto a replicação não confirmar persistência em duas réplicas sincronizadas,
+compras e vendas respondem `503 SHARD_UNAVAILABLE`. A presença de um processo ou a entrega de
+uma mensagem não conta como confirmação de persistência (I1, I14). As leituras podem ser
+encaminhadas ao primary publicado.
 
 A porta de replicação (9000) só é acessível entre contentores.
 
@@ -74,8 +92,8 @@ powershell -ExecutionPolicy Bypass -File scripts\mvn.ps1 test "-Dtest=ReliableTc
 Para trabalhar na API basta uma réplica. O Compose arranca também os 3 ZooKeeper:
 
 ```bash
-docker compose up -d --build shard0-r1   # API em http://localhost:8001 (contas pares;
-                                         # as ímpares dão 503 sem o shard1-r1)
+docker compose up -d --build shard0-r1   # API em http://localhost:8001 (leituras de contas pares;
+                                         # escritas dão 503 até haver replicação sincronizada)
 docker compose watch shard0-r1           # reconstrói ao gravar ficheiros em src/ (Ctrl+C para sair)
 ```
 
@@ -120,6 +138,122 @@ scripts/falhas.sh religar shard0-r1
 
 `scripts/falhas.sh` sem argumentos lista todas as ações. Os cenários de demonstração e as
 invariantes estão em [`docs/invariants.md`](docs/invariants.md).
+
+## Demonstração da coordenação ZooKeeper
+
+Este cenário demonstra o registo das réplicas, o primary inicial e a eleição depois de o primary
+morrer. Corre os comandos no PowerShell, na pasta do projeto. Este cenário começa com logs vazios.
+As compras e vendas devolvem 503 enquanto a replicação não confirmar persistência em duas réplicas.
+O cenário demonstra o desempate entre logs iguais; a sincronização de logs diferentes ainda não
+está ligada aos canais TCP.
+
+Se quiseres começar do zero, remove os contentores e volumes antigos e arranca o sistema. **Este
+passo apaga os dados persistidos das réplicas e do ZooKeeper.** Se quiseres manter os dados, salta
+as duas primeiras linhas; contudo, dados ZooKeeper criados por versões anteriores podem não ter
+o znode `leader-ready` necessário por esta versão.
+
+```powershell
+docker compose down -v
+docker compose up -d --build
+docker compose ps -a
+```
+
+Confirma que os três servidores ZooKeeper estão ativos e que formam um ensemble:
+
+```powershell
+docker compose exec zk1 zkServer.sh status
+docker compose exec zk2 zkServer.sh status
+docker compose exec zk3 zkServer.sh status
+```
+
+Abre o cliente ZooKeeper no `zk1`:
+
+```powershell
+docker compose exec zk1 zkCli.sh -server localhost:2181
+```
+
+No prompt `[zk: localhost:2181(CONNECTED) ...]`, executa estes comandos um de cada vez:
+
+```text
+ls /tfd/replicas/0
+get /tfd/replicas/0/1
+get /tfd/shards/0/leader
+get /tfd/shards/0/epoch
+get /tfd/shards/0/leader-ready
+ls /tfd/shards/0/candidates
+get /tfd/shards/0/candidates/2
+get /tfd/shards/0/candidates/3
+quit
+```
+
+No primeiro arranque, espera encontrar as réplicas `[1, 2, 3]`, o endereço
+`http://shard0-r1:8080`, o primary `1:1`, a época `1` e a prontidão `1:true`. Os candidatos devem
+ser `[1, 2, 3]`; os seus dados começam pelo identificador e pela sequência do log (`0`), seguidos
+pelos hashes cumulativos. `quit` fecha apenas o cliente ZooKeeper.
+
+Agora mata o primary 1 do shard 0. Espera 15 segundos para a sessão expirar:
+
+```powershell
+docker compose kill -s SIGKILL shard0-r1
+Start-Sleep -Seconds 15
+```
+
+Consulta novamente o primary e a época:
+
+```powershell
+docker compose exec zk1 zkCli.sh -server localhost:2181
+```
+
+No prompt do ZooKeeper:
+
+```text
+ls /tfd/replicas/0
+get /tfd/shards/0/leader
+get /tfd/shards/0/epoch
+get /tfd/shards/0/leader-ready
+quit
+```
+
+O esperado é primary `2:2`, época `2` e prontidão `2:true`: com logs iguais, a réplica 2 ganhou
+porque tem o identificador mais baixo. A réplica 1 deve ter desaparecido de `/tfd/replicas/0`.
+Confirma a leitura encaminhada através da réplica 3 e consulta os logs da eleição:
+
+```powershell
+curl.exe -i http://localhost:8003/users/42/portfolio
+docker compose logs --since 2m shard0-r2 shard0-r3
+```
+
+A leitura deve devolver a carteira e os logs devem indicar a eleição da réplica 2. A réplica 1
+pode voltar como backup; não retoma automaticamente a liderança:
+
+```powershell
+docker compose start shard0-r1
+Start-Sleep -Seconds 5
+docker compose exec zk1 zkCli.sh -server localhost:2181
+```
+
+No cliente ZooKeeper, volta a consultar `/tfd/shards/0/leader` e `/tfd/shards/0/epoch`:
+
+```text
+get /tfd/shards/0/leader
+get /tfd/shards/0/epoch
+quit
+```
+
+O valor deve continuar `2:2` e a época `2`; a réplica 1 voltar não lhe devolve a liderança.
+Para parar os serviços no fim da demonstração, mantendo os volumes:
+
+```powershell
+docker compose down
+```
+
+Se os logs forem diferentes mas compatíveis (um é prefixo do outro), vence o mais completo. Se
+tiverem o mesmo conteúdo, vence o identificador mais baixo. Se divergirem, a eleição não avança.
+Quando o vencedor tem entradas que faltam ao outro backup, a prontidão fica `false` e o serviço
+responde 503 até haver sincronização. Como a replicação de escritas ainda não está ligada, este
+cenário Compose não consegue criar uma diferença real entre os logs: essa regra é verificada pelos
+testes automatizados. Para limpar o estado e repetir o cenário, usa `docker compose down -v` (apaga
+os volumes).
 
 ## Mais informação
 
