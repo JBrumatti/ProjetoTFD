@@ -16,6 +16,7 @@ import pt.tfd.domain.exception.WrongShardException;
 import pt.tfd.domain.model.Portfolio;
 import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
+import pt.tfd.replication.urb.Urb;
 import pt.tfd.storage.Ledger;
 
 /**
@@ -43,16 +44,18 @@ public class TradingService {
     private final Catalog catalog;
     private final Ledger ledger;
     private final ReentrantLock writeLock = new ReentrantLock(true);
+    private final Urb urb;
 
     @Autowired
-    public TradingService(ReplicaProperties replica, Catalog catalog, Ledger ledger) {
-        this(replica.shardId(), catalog, ledger);
+    public TradingService(ReplicaProperties replica, Catalog catalog, Ledger ledger, Urb urb) {
+        this(replica.shardId(), catalog, ledger, urb);
     }
 
-    public TradingService(int shardId, Catalog catalog, Ledger ledger) {
+    public TradingService(int shardId, Catalog catalog, Ledger ledger, Urb urb) {
         this.shardId = shardId;
         this.catalog = catalog;
         this.ledger = ledger;
+        this.urb = urb;
     }
 
     public TradeResult execute(TradeCommand command) {
@@ -97,6 +100,10 @@ public class TradingService {
             String tradeId = command.userId() + "-" + (ledger.tradeCount(command.userId()) + 1);
             TradeResult result = new TradeResult(tradeId, command.requestId(), command.userId(),
                     command.side(), command.symbol(), command.quantity(), price, total, newBalance);
+
+            // TODO: de onde vai vir o epoch?
+            // urb.broadcast();
+
             ledger.commit(result);
             return result;
         } finally {
