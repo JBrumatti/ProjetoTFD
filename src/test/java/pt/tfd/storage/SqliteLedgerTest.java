@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import pt.tfd.ReplicaProperties;
@@ -18,6 +20,8 @@ import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
 import pt.tfd.domain.TradingDataProperties;
 import pt.tfd.domain.TradingService;
+import pt.tfd.replication.urb.Fifo;
+import pt.tfd.replication.urb.Urb;
 
 class SqliteLedgerTest {
 
@@ -80,7 +84,9 @@ class SqliteLedgerTest {
     }
 
     private TradingService service(Ledger ledger) {
-        return new TradingService(0, new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger);
+        Fifo fifo = new Fifo(new Urb(1, Set.of(), Set::of, (to, message) -> { }), ledger);
+        return new TradingService(0, new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger, fifo,
+                Duration.ofSeconds(1));
     }
 
     private ReplicaProperties replica() {

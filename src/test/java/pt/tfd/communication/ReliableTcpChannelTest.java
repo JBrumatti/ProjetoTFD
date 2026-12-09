@@ -13,11 +13,11 @@ class ReliableTcpChannelTest {
     @Test
     void redeliveryOfSameMessageIdRunsHandlerOnlyOnce() throws Exception {
         AtomicInteger deliveries = new AtomicInteger();
-        try (ReliableTcpChannel receiver = new ReliableTcpChannel(0, (id, payload) -> deliveries.incrementAndGet())) {
+        try (ReliableTcpChannel receiver = new ReliableTcpChannel(0, payload -> deliveries.incrementAndGet())) {
             receiver.start();
             PeerAddress address = new PeerAddress(2, "127.0.0.1", receiver.localPort());
             UUID messageId = UUID.randomUUID();
-            try (ReliableTcpChannel sender = new ReliableTcpChannel(0, (id, payload) -> { })) {
+            try (ReliableTcpChannel sender = new ReliableTcpChannel(0, payload -> { })) {
                 sender.send(address, messageId, new byte[] {1, 2, 3});
                 sender.send(address, messageId, new byte[] {1, 2, 3});
             }
@@ -29,14 +29,14 @@ class ReliableTcpChannelTest {
     void retriesWhenReceiverDoesNotAcceptFirstAttempt() throws Exception {
         AtomicInteger attempts = new AtomicInteger();
         CountDownLatch accepted = new CountDownLatch(1);
-        try (ReliableTcpChannel receiver = new ReliableTcpChannel(0, (id, payload) -> {
+        try (ReliableTcpChannel receiver = new ReliableTcpChannel(0, payload -> {
             if (attempts.incrementAndGet() == 1) {
                 throw new IllegalStateException("falha transitória no tratamento");
             }
             accepted.countDown();
         })) {
             receiver.start();
-            try (ReliableTcpChannel sender = new ReliableTcpChannel(0, (id, payload) -> { })) {
+            try (ReliableTcpChannel sender = new ReliableTcpChannel(0, payload -> { })) {
                 sender.send(new PeerAddress(2, "127.0.0.1", receiver.localPort()), UUID.randomUUID(), new byte[] {7});
             }
             assertThat(accepted.await(1, TimeUnit.SECONDS)).isTrue();
