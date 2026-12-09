@@ -1,6 +1,8 @@
 package pt.tfd.communication;
 
 import java.util.Objects;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /** Endereço TCP de uma réplica do mesmo shard. */
 public record PeerAddress(int replicaId, String host, int port) {
@@ -13,25 +15,30 @@ public record PeerAddress(int replicaId, String host, int port) {
             throw new IllegalArgumentException("host não pode estar vazio");
         }
         if (port < 1 || port > 65535) {
-            throw new IllegalArgumentException("porta TCP inválida");
+            throw new IllegalArgumentException("Porta TCP inválida");
         }
     }
 
     /** Lê a forma já usada em PEERS: {@code id@host:porta}. */
     public static PeerAddress parse(String value) {
-        Objects.requireNonNull(value, "value");
-        int at = value.indexOf('@');
-        int colon = value.lastIndexOf(':');
-        if (at <= 0 || colon <= at + 1 || colon == value.length() - 1) {
-            throw new IllegalArgumentException("Peer inválido; esperado id@host:porta: " + value);
+
+        Pattern regex = Pattern.compile("(\\d+)@([^:@\\s]+):(\\d{1,5})");
+
+        Matcher m = regex.matcher(value.strip());
+
+        if (!m.matches()) {
+            throw new IllegalArgumentException(
+                    "PEERS: '" + value + "' não está no formato réplica@host:porta");
         }
-        try {
-            return new PeerAddress(
-                    Integer.parseInt(value.substring(0, at)),
-                    value.substring(at + 1, colon),
-                    Integer.parseInt(value.substring(colon + 1)));
-        } catch (NumberFormatException exception) {
-            throw new IllegalArgumentException("Peer inválido; esperado id@host:porta: " + value, exception);
+
+        int replicaId = Integer.parseInt(m.group(1));
+        String host = m.group(2);
+        int port = Integer.parseInt(m.group(3));
+
+        if (port > 65535) {
+            throw new IllegalArgumentException("PEERS: porta inválida em '" + value + "'");
         }
+
+        return new PeerAddress(replicaId, host, port);
     }
 }
