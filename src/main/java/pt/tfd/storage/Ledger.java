@@ -49,4 +49,5 @@ public interface Ledger {
 
     /** Número de sequência da última operação aplicada no shard (0 se nenhuma). */
     long lastSequence();
+
 }

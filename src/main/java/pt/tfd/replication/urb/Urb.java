@@ -20,12 +20,12 @@ import java.util.function.Consumer;
 @Component
 public final class Urb {
 
-    private static final class State {
+    private static final class MessageState {
         final ReplicationMessage message;
         final Set<Integer> recBy = new HashSet<>();
         final CompletableFuture<Void> delivered = new CompletableFuture<>();
 
-        State(ReplicationMessage message) { this.message = message; }
+        MessageState(ReplicationMessage message) { this.message = message; }
     }
 
     private final int selfId;
@@ -33,12 +33,11 @@ public final class Urb {
     private final ObjectMapper mapper;
     private final ReliableTcpChannel tcpChannel;
     private final FailureDetector failureDetector;
-    private final Consumer<ReplicationMessage> onUrbDeliver;
-    private final Map<ReplicationMessage.Key, State> states = new HashMap<>();
+    private Consumer<ReplicationMessage> onUrbDeliver;
+    private final Map<ReplicationMessage.Key, MessageState> states = new HashMap<>();
 
     @Autowired
-    public Urb(ReplicaProperties replicaProperties, FailureDetector failureDetector, ObjectMapper mapper,
-               Consumer<ReplicationMessage> onUrbDeliver) {
+    public Urb(ReplicaProperties replicaProperties, FailureDetector failureDetector, ObjectMapper mapper) {
 
         this.failureDetector = failureDetector;
         this.selfId = replicaProperties.replicaId();
@@ -51,20 +50,24 @@ public final class Urb {
 
         this.mapper = mapper;
         this.tcpChannel = new ReliableTcpChannel(replicaProperties.replicationPort(), this::onBytesReceived);
-        this.onUrbDeliver = onUrbDeliver;
     }
 
     @PostConstruct
-    void start() throws IOException { tcpChannel.start(); }
+    void start() throws IOException {
+        tcpChannel.start();
+    }
 
     @PreDestroy
     void stop() throws IOException { tcpChannel.close(); }
 
+    public void setDeliveryHandler(Consumer<ReplicationMessage> deliveryHandler) {
+        this.onUrbDeliver = deliveryHandler;
+    }
 
     public synchronized CompletableFuture<Void> broadcast(ReplicationMessage message) {
         var key = message.key();
 
-        State state = new State(message);
+        MessageState state = new MessageState(message);
         states.put(key, state);
         state.recBy.add(selfId);
 
@@ -82,17 +85,17 @@ public final class Urb {
     }
 
     private synchronized void onMessageReceived(ReplicationMessage message) {
-        if (message.type() == ReplicationMessage.Type.ACK) {
-            State s = states.get(message.key());
+        if (message.type() == ReplicationMessage.Type.ACK) {        // if message received was an ACK
+            MessageState s = states.get(message.key());
             if (s == null) return;
             s.recBy.add(message.senderId());
             deliverIfReady(s);
             return;
         }
 
-        State s = states.get(message.key());
+        MessageState s = states.get(message.key());
         if (s == null) {                          // first reception of the message
-            s = new State(message);
+            s = new MessageState(message);
             states.put(message.key(), s);
             s.recBy.add(selfId);
             s.recBy.add(message.senderId());
@@ -108,7 +111,7 @@ public final class Urb {
         deliverIfReady(s);
     }
 
-    private void deliverIfReady(State s) {
+    private void deliverIfReady(MessageState s) {
         if (s.delivered.isDone())
             return;
 
@@ -134,10 +137,10 @@ public final class Urb {
         });
     }
 
-    private void diffuse(State s) {
+    private void diffuse(MessageState s) {
         ReplicationMessage m = s.message;
 
-        ReplicationMessage myMessage = new ReplicationMessage(      // changes the sender id for this process id
+        ReplicationMessage myMessage = new ReplicationMessage(      // changes the sender id to this process' id
                 ReplicationMessage.Type.MSG,
                 selfId,
                 m.sequenceNumber(),

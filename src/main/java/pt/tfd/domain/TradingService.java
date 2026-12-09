@@ -16,6 +16,8 @@ import pt.tfd.domain.exception.WrongShardException;
 import pt.tfd.domain.model.Portfolio;
 import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
+import pt.tfd.replication.ReplicationMessage;
+import pt.tfd.replication.urb.Fifo;
 import pt.tfd.replication.urb.Urb;
 import pt.tfd.storage.Ledger;
 
@@ -41,21 +43,23 @@ import pt.tfd.storage.Ledger;
 public class TradingService {
 
     private final int shardId;
+    private final int replicaId;
     private final Catalog catalog;
     private final Ledger ledger;
     private final ReentrantLock writeLock = new ReentrantLock(true);
-    private final Urb urb;
+    private final Fifo fifoReplication;
 
     @Autowired
-    public TradingService(ReplicaProperties replica, Catalog catalog, Ledger ledger, Urb urb) {
-        this(replica.shardId(), catalog, ledger, urb);
+    public TradingService(ReplicaProperties replica, Catalog catalog, Ledger ledger, Fifo fifoReplication) {
+        this(replica.shardId(), replica.replicaId(), catalog, ledger, fifoReplication);
     }
 
-    public TradingService(int shardId, Catalog catalog, Ledger ledger, Urb urb) {
+    public TradingService(int shardId, int replicaId, Catalog catalog, Ledger ledger, Fifo fifoReplication) {
         this.shardId = shardId;
+        this.replicaId = replicaId;
         this.catalog = catalog;
         this.ledger = ledger;
-        this.urb = urb;
+        this.fifoReplication = fifoReplication;
     }
 
     public TradeResult execute(TradeCommand command) {
@@ -101,10 +105,17 @@ public class TradingService {
             TradeResult result = new TradeResult(tradeId, command.requestId(), command.userId(),
                     command.side(), command.symbol(), command.quantity(), price, total, newBalance);
 
-            // TODO: de onde vai vir o epoch?
-            // urb.broadcast();
+            ReplicationMessage message = new ReplicationMessage(
+                 ReplicationMessage.Type.MSG,
+                 this.replicaId,
+                 ledger.lastSequence()+1,
+                 0, // TODO: implementar algum método que pega o ultimo epoch do lider e chamar aqui
+                 result
+            );
 
-            ledger.commit(result);
+            // ledger.commit(result) -> is done by fifo
+            fifoReplication.broadcast(message).join();  // waits for the write to be done
+
             return result;
         } finally {
             writeLock.unlock();
