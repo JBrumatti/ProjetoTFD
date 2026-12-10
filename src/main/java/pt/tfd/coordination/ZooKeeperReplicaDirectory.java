@@ -3,7 +3,9 @@ package pt.tfd.coordination;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -22,6 +24,7 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 import pt.tfd.ReplicaProperties;
 import pt.tfd.domain.exception.ShardUnavailableException;
+import pt.tfd.replication.ZooKeeperFailureDetector;
 import pt.tfd.storage.Ledger;
 import pt.tfd.routing.PrimaryLocation;
 import pt.tfd.routing.RoutingProperties;
@@ -41,6 +44,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     private final Ledger ledger;
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicBoolean reconnecting = new AtomicBoolean();
+    private final ZooKeeperFailureDetector failureDetector;
     private volatile boolean connected;
     private volatile ZooKeeper client;
     private volatile Thread electionThread;
@@ -51,11 +55,12 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             ReplicaProperties replica,
             CoordinationProperties coordination,
             RoutingProperties routing,
-            Ledger ledger) {
+            Ledger ledger, ZooKeeperFailureDetector failureDetector) {
         this.replica = replica;
         this.coordination = coordination;
         this.bootstrapPrimaries = new StaticPrimaryResolver(routing);
         this.ledger = ledger;
+        this.failureDetector = failureDetector;
     }
 
     /**
@@ -269,6 +274,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                 try {
                     registerLocalCandidate();
                     refreshEpoch();
+                    refreshAliveReplicas();
                     tryElectIfLeaderAbsent();
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
@@ -398,6 +404,14 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             }
             return false;
         }
+    }
+
+    private void refreshAliveReplicas() throws InterruptedException, KeeperException {
+        Set<Integer> aliveIds = new HashSet<>();
+        for (String child : client.getChildren(ZooKeeperPaths.shardChildren(replica.shardId()), false)) {
+            aliveIds.add(Integer.parseInt(child));
+        }
+        failureDetector.update(aliveIds);
     }
 
     private void ensureConnected() {

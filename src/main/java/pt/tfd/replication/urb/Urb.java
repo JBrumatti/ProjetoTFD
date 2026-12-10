@@ -149,7 +149,7 @@ public final class Urb implements SmartLifecycle {
         state.recBy.add(selfId);
 
         diffuse(state);
-        deliverIfReady(state);
+        tryDeliver(state);
         return state.delivered;
     }
 
@@ -163,7 +163,7 @@ public final class Urb implements SmartLifecycle {
             MessageState state = states.get(message.key());
             if (state != null) {
                 state.recBy.add(message.senderId());
-                deliverIfReady(state);
+                tryDeliver(state);
             }
             return;
         }
@@ -180,15 +180,15 @@ public final class Urb implements SmartLifecycle {
         }
         transport.send(message.senderId(), new ReplicationMessage(
                 ReplicationMessage.Type.ACK, selfId, message.sequenceNumber(), message.epoch(), null));
-        deliverIfReady(state);
+        tryDeliver(state);
     }
 
     /** O detetor de falhas chama isto quando muda o conjunto de suspeitos. */
     public synchronized void onSuspectedChange() {
-        states.values().forEach(this::deliverIfReady);
+        states.values().forEach(this::tryDeliver);
     }
 
-    private void deliverIfReady(MessageState state) {
+    private void tryDeliver(MessageState state) {
         if (state.delivered.isDone()) {
             return;
         }

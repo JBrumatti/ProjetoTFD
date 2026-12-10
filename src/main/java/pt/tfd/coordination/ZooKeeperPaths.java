@@ -9,6 +9,10 @@ final class ZooKeeperPaths {
         return "/tfd/replicas/" + shardId + "/" + replicaId;
     }
 
+    static String shardChildren(int shardId) {
+        return "/tfd/replicas/" + shardId;
+    }
+
     static String leader(int shardId) {
         return "/tfd/shards/" + shardId + "/leader";
     }
