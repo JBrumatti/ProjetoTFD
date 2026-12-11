@@ -51,20 +51,6 @@ public class TradingService {
         this(replica.shardId(), catalog, ledger, leadership);
     }
 
-    public TradingService(int shardId, Catalog catalog, Ledger ledger) {
-        this(shardId, catalog, ledger, new PrimaryResolver() {
-            @Override
-            public pt.tfd.routing.PrimaryLocation primaryOf(int requestedShard) {
-                throw new UnsupportedOperationException("Resolvedor não usado pelo teste");
-            }
-
-            @Override
-            public void assertLocalLeadership() {
-                // O construtor sem coordenação existe apenas para os testes unitários do serviço.
-            }
-        });
-    }
-
     public TradingService(int shardId, Catalog catalog, Ledger ledger, PrimaryResolver leadership) {
         this.shardId = shardId;
         this.catalog = catalog;

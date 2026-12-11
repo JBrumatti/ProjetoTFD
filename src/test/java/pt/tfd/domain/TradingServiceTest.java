@@ -27,6 +27,7 @@ import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
 import pt.tfd.storage.InMemoryLedger;
 import pt.tfd.routing.PrimaryResolver;
+import pt.tfd.testsupport.WritesAllowedResolver;
 
 class TradingServiceTest {
 
@@ -43,7 +44,7 @@ class TradingServiceTest {
                 new TradingDataProperties.AccountSeed(OTHER, new BigDecimal("0.00")),
                 new TradingDataProperties.AccountSeed(43, new BigDecimal("1000.00"))));
         Catalog catalog = new Catalog(Map.of("ACME", new BigDecimal("100.00"), "GLOBEX", new BigDecimal("42.50")));
-        service = new TradingService(0, catalog, ledger);
+        service = new TradingService(0, catalog, ledger, WritesAllowedResolver.withoutRouting());
     }
 
     private static TradeCommand buy(String symbol, long qty, String requestId) {
