@@ -35,11 +35,13 @@ import pt.tfd.replication.ReplicationMessage;
  * </ul>
  * A retransmissão até ao ACK e a deduplicação ficam a cargo do canal (I19).
  *
- * <p>A regra só garante a uniformidade se o detetor nunca suspeitar de uma réplica viva. Com o
- * ZooKeeper, isso exige que uma réplica com a sessão expirada deixe de participar até se
- * reintegrar (I16) — ainda por implementar. Quando as suspeitas mudam, quem implementa o detetor
- * tem de chamar {@link #onSuspectedChange()}, senão as mensagens à espera da réplica que falhou
- * nunca são entregues.
+ * <p>A regra só garante a uniformidade se uma réplica suspeita estiver mesmo fora do jogo. Como
+ * uma sessão do ZooKeeper pode expirar com a réplica viva, uma réplica suspeita é tratada como
+ * falhada (I22): o {@link #receive} ignora as suas mensagens (MSG e ACK), por isso ela não junta
+ * ACKs e não entrega nada novo. Só o {@code SYNC_REQUEST} da reintegração (I16) passa à frente
+ * deste filtro. Quando as suspeitas mudam, quem implementa o detetor tem de chamar
+ * {@link #onSuspectedChange()}, senão as mensagens à espera da réplica que falhou nunca são
+ * entregues.
  *
  * <p>Entregue não é persistido: a entrega passa a mensagem à camada FIFO, e o ACK é enviado
  * quando a mensagem é recebida, antes de qualquer gravação (questão em aberto 1).
@@ -74,6 +76,8 @@ public final class Urb implements SmartLifecycle {
     private volatile boolean running;
     /** Guardado para sempre: sem isto, um MSG duplicado e atrasado seria entregue outra vez. */
     private final Map<ReplicationMessage.Key, MessageState> states = new HashMap<>();
+
+    private long epoch;
 
     @Autowired
     public Urb(ReplicaProperties replicaProperties, FailureDetector failureDetector, ObjectMapper mapper) {
@@ -159,6 +163,18 @@ public final class Urb implements SmartLifecycle {
             log.warn("Mensagem de replicação de um emissor desconhecido ignorada: {}", message.senderId());
             return;
         }
+
+        // peer was dead and is trying to synchronize
+        if (message.type() == ReplicationMessage.Type.SYNC_REQUEST) {
+            syncHandler.accept(message);
+            return;
+        }
+
+        if (failureDetector.suspected().contains(message.senderId())) {
+            log.warn("Mensagem de replicação de um emissor suspeito ignorada: {}", message.senderId());
+            return;
+        }
+
         if (message.type() == ReplicationMessage.Type.ACK) {
             MessageState state = states.get(message.key());
             if (state != null) {
@@ -168,6 +184,9 @@ public final class Urb implements SmartLifecycle {
             return;
         }
 
+        if (message.epoch() < this.epoch) {
+            log.warn("Mensagem de época passada ignorada. Sender {}, Época {}", message.senderId(), message.epoch());
+        }
         MessageState state = states.get(message.key());
         if (state == null) {                      // primeira receção de m
             state = new MessageState(message);
@@ -219,7 +238,12 @@ public final class Urb implements SmartLifecycle {
         }
     }
 
-    // ---- Ciclo de vida: o canal só abre depois de todos os beans existirem (handler registado).
+    public synchronized void installEpoch(long newEpoch) {
+        if (newEpoch > epoch)
+            this.epoch = newEpoch;
+    }
+
+    // ---- Ciclo de vida: o canal só abre depois de todos os beans existirem (handler registado)
 
     @Override
     public synchronized void start() {
