@@ -161,6 +161,27 @@ class TradingServiceTest {
     }
 
     @Test
+    void unknownAccountIsReportedEvenWithoutLeadership() { // I20
+        PrimaryResolver refusesWrites = new PrimaryResolver() {
+            @Override
+            public pt.tfd.routing.PrimaryLocation primaryOf(int shardId) {
+                throw new UnsupportedOperationException("Não usado");
+            }
+
+            @Override
+            public void assertLocalLeadership() {
+                throw new ShardUnavailableException("sem duas réplicas sincronizadas");
+            }
+        };
+        TradingService suspended = new TradingService(0,
+                new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger, refusesWrites);
+
+        assertThatThrownBy(() -> suspended.execute(new TradeCommand(4242, Side.BUY, "ACME", 1, "r1")))
+                .isInstanceOf(AccountNotFoundException.class);
+        assertThat(ledger.lastSequence()).isZero();
+    }
+
+    @Test
     void repeatedRequestIdReturnsStoredResultWithoutSecondDebit() { // I6
         TradeResult first = service.execute(buy("ACME", 5, "C42-001"));
         TradeResult again = service.execute(buy("acme", 5, "C42-001"));
