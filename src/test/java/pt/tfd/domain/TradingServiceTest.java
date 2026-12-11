@@ -27,6 +27,7 @@ import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
 import pt.tfd.storage.InMemoryLedger;
 import pt.tfd.routing.PrimaryResolver;
+import pt.tfd.testsupport.WritesAllowedResolver;
 
 class TradingServiceTest {
 
@@ -43,7 +44,7 @@ class TradingServiceTest {
                 new TradingDataProperties.AccountSeed(OTHER, new BigDecimal("0.00")),
                 new TradingDataProperties.AccountSeed(43, new BigDecimal("1000.00"))));
         Catalog catalog = new Catalog(Map.of("ACME", new BigDecimal("100.00"), "GLOBEX", new BigDecimal("42.50")));
-        service = new TradingService(0, catalog, ledger);
+        service = new TradingService(0, catalog, ledger, WritesAllowedResolver.withoutRouting());
     }
 
     private static TradeCommand buy(String symbol, long qty, String requestId) {
@@ -157,6 +158,27 @@ class TradingServiceTest {
                 .isInstanceOf(ShardUnavailableException.class);
         assertThat(ledger.lastSequence()).isZero();
         assertThat(ledger.trades(ACCOUNT)).isEmpty();
+    }
+
+    @Test
+    void unknownAccountIsReportedEvenWithoutLeadership() { // I20
+        PrimaryResolver refusesWrites = new PrimaryResolver() {
+            @Override
+            public pt.tfd.routing.PrimaryLocation primaryOf(int shardId) {
+                throw new UnsupportedOperationException("Não usado");
+            }
+
+            @Override
+            public void assertLocalLeadership() {
+                throw new ShardUnavailableException("sem duas réplicas sincronizadas");
+            }
+        };
+        TradingService suspended = new TradingService(0,
+                new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger, refusesWrites);
+
+        assertThatThrownBy(() -> suspended.execute(new TradeCommand(4242, Side.BUY, "ACME", 1, "r1")))
+                .isInstanceOf(AccountNotFoundException.class);
+        assertThat(ledger.lastSequence()).isZero();
     }
 
     @Test

@@ -35,7 +35,9 @@ import pt.tfd.storage.Ledger;
  * As recusas não ficam registadas: um pedido recusado pode ser repetido com o mesmo
  * {@code requestId}.
  *
- * <p>Ainda não há replicação: a escrita é confirmada quando o {@link Ledger} a aplica.
+ * <p>Uma escrita só é aplicada se {@link PrimaryResolver#assertLocalLeadership()} a autorizar
+ * (I11, I14). Antes disso só se verifica o shard e a existência da conta, que são fixos e não
+ * dependem da liderança.
  */
 @Service
 public class TradingService {
@@ -51,20 +53,6 @@ public class TradingService {
         this(replica.shardId(), catalog, ledger, leadership);
     }
 
-    public TradingService(int shardId, Catalog catalog, Ledger ledger) {
-        this(shardId, catalog, ledger, new PrimaryResolver() {
-            @Override
-            public pt.tfd.routing.PrimaryLocation primaryOf(int requestedShard) {
-                throw new UnsupportedOperationException("Resolvedor não usado pelo teste");
-            }
-
-            @Override
-            public void assertLocalLeadership() {
-                // O construtor sem coordenação existe apenas para os testes unitários do serviço.
-            }
-        });
-    }
-
     public TradingService(int shardId, Catalog catalog, Ledger ledger, PrimaryResolver leadership) {
         this.shardId = shardId;
         this.catalog = catalog;
@@ -74,6 +62,11 @@ public class TradingService {
 
     public TradeResult execute(TradeCommand command) {
         checkShard(command.userId());
+        // As contas são fixas e iguais em todas as réplicas: uma conta inexistente é 404 seja qual
+        // for o estado da liderança (I20). Não lê nada que dependa da replicação.
+        if (ledger.portfolio(command.userId()).isEmpty()) {
+            throw new AccountNotFoundException(command.userId());
+        }
         leadership.assertLocalLeadership();
         writeLock.lock();
         try {
