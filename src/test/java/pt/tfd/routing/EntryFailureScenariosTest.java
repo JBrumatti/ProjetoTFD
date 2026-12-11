@@ -15,11 +15,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.web.client.RestClient;
 import pt.tfd.api.TradeRequest;
+import pt.tfd.testsupport.WritesAllowedConfig;
 
 /**
  * Cenários de falha do ponto de entrada, contra um primary real (a réplica 1 do shard 0, num
@@ -35,6 +37,7 @@ import pt.tfd.api.TradeRequest;
         "tfd.routing.primaries=0=1@http://127.0.0.1:1,1=1@http://127.0.0.1:1",
         "tfd.replica.data-dir=target/test-data/${random.uuid}"
 })
+@Import(WritesAllowedConfig.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class EntryFailureScenariosTest {
 

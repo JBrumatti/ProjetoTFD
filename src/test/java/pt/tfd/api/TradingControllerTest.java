@@ -10,10 +10,12 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import pt.tfd.testsupport.WritesAllowedConfig;
 
 /**
  * API completa sobre a réplica 1 do shard 0 (o primary), com os dados de {@code application.yml}.
@@ -26,6 +28,7 @@ import org.springframework.test.web.servlet.ResultActions;
         "tfd.routing.primaries=0=1@http://127.0.0.1:1,1=1@http://127.0.0.1:1",
         "tfd.replica.data-dir=target/test-data/${random.uuid}"
 })
+@Import(WritesAllowedConfig.class)
 @AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_EACH_TEST_METHOD)
 class TradingControllerTest {
