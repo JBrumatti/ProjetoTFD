@@ -465,19 +465,24 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
      * Reintegração (I16): no arranque e depois de a sessão expirar, a réplica só cria o nó
      * "estou vivo" quando tiver o log até à mesma entrada que o líder. Até lá, as outras continuam
      * a suspeitar dela e ignoram as suas mensagens do URB; só a transferência de estado passa.
+     * Sem líder, espera: não há com quem se comparar. A eleição não precisa deste registo,
+     * porque compara os logs publicados nos nós candidates (I12).
      */
     private void rejoinIfCaughtUp() throws KeeperException, InterruptedException {
         if (!waitingToRejoin) {
             return;
         }
         LeadershipRecord leader = readLeaderOrNull();
-        if (leader != null && leader.replicaId() != replica.replicaId()) {
+        if (leader == null) {
+            return;                                   // sem líder: espera pela eleição
+        }
+        if (leader.replicaId() != replica.replicaId()) {
             long leaderLast = readProgress(leader.replicaId()).lastSequence();
             if (ledger.lastSequence() < leaderLast) {
                 return;                               // ainda atrasada: o catchUp continua a pedir
             }
         }
-        // Em dia com o líder, ou não há líder para copiar (a eleição compara os logs, I12).
+        // Sou o líder, ou já estou em dia com ele.
         registerLocalReplica();
         waitingToRejoin = false;
         log.info("Réplica {} do shard {} reintegrada com o log até à entrada {}",

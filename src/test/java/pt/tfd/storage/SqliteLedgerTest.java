@@ -18,6 +18,7 @@ import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
 import pt.tfd.domain.TradingDataProperties;
 import pt.tfd.domain.TradingService;
+import pt.tfd.testsupport.SingleReplicaService;
 import pt.tfd.testsupport.WritesAllowedResolver;
 
 class SqliteLedgerTest {
@@ -82,7 +83,7 @@ class SqliteLedgerTest {
     }
 
     private TradingService service(Ledger ledger) {
-        return new TradingService(0, new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger,
+        return SingleReplicaService.create(new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger,
                 WritesAllowedResolver.withoutRouting());
     }
 

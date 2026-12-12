@@ -27,6 +27,7 @@ import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
 import pt.tfd.storage.InMemoryLedger;
 import pt.tfd.routing.PrimaryResolver;
+import pt.tfd.testsupport.SingleReplicaService;
 import pt.tfd.testsupport.WritesAllowedResolver;
 
 class TradingServiceTest {
@@ -44,7 +45,7 @@ class TradingServiceTest {
                 new TradingDataProperties.AccountSeed(OTHER, new BigDecimal("0.00")),
                 new TradingDataProperties.AccountSeed(43, new BigDecimal("1000.00"))));
         Catalog catalog = new Catalog(Map.of("ACME", new BigDecimal("100.00"), "GLOBEX", new BigDecimal("42.50")));
-        service = new TradingService(0, catalog, ledger, WritesAllowedResolver.withoutRouting());
+        service = SingleReplicaService.create(catalog, ledger, WritesAllowedResolver.withoutRouting());
     }
 
     private static TradeCommand buy(String symbol, long qty, String requestId) {
@@ -151,7 +152,7 @@ class TradingServiceTest {
                 throw new ShardUnavailableException("sessão ZooKeeper perdida");
             }
         };
-        TradingService suspended = new TradingService(0,
+        TradingService suspended = SingleReplicaService.create(
                 new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger, expiredLeadership);
 
         assertThatThrownBy(() -> suspended.execute(buy("ACME", 1, "leadership-lost")))
@@ -173,7 +174,7 @@ class TradingServiceTest {
                 throw new ShardUnavailableException("sem duas réplicas sincronizadas");
             }
         };
-        TradingService suspended = new TradingService(0,
+        TradingService suspended = SingleReplicaService.create(
                 new Catalog(Map.of("ACME", new BigDecimal("100.00"))), ledger, refusesWrites);
 
         assertThatThrownBy(() -> suspended.execute(new TradeCommand(4242, Side.BUY, "ACME", 1, "r1")))

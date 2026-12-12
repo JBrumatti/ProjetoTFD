@@ -27,6 +27,7 @@ import pt.tfd.coordination.ReplicaProgress;
 import pt.tfd.replication.ReplicationMessage;
 import pt.tfd.replication.StateTransfer;
 import pt.tfd.storage.InMemoryLedger;
+import pt.tfd.testsupport.WritesAllowedResolver;
 
 /**
  * FIFO-URB com três réplicas sobre uma rede simulada. A rede entrega cada mensagem quando o
@@ -241,7 +242,7 @@ class UrbFifoTest {
     void timeoutDevolve503ENaoReutilizaASequenciaNemDuplicaOPedido() {
         TradingService primary = new TradingService(0,
                 new Catalog(Map.of("ACME", new BigDecimal("100.00"))),
-                ledgers.get(1), fifos.get(1), Duration.ofMillis(50));
+                ledgers.get(1), fifos.get(1), Duration.ofMillis(50), WritesAllowedResolver.withoutRouting());
         TradeCommand command = new TradeCommand(ACCOUNT, Side.BUY, "ACME", 1, "R1");
 
         assertThatThrownBy(() -> primary.execute(command)).isInstanceOf(ShardUnavailableException.class);
