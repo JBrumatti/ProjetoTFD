@@ -22,6 +22,7 @@ public final class ZooKeeperPrimaryResolver implements PrimaryResolver {
 
     @Override
     public PrimaryLocation primaryOf(int shardId) {
+        // Só encaminha para um líder publicado cuja época já esteja pronta para servir.
         LeadershipRecord leader = replicas.leader(shardId);
         if (!replicas.leadershipReady(shardId, leader.epoch())) {
             throw new ShardUnavailableException("o primary eleito ainda não sincronizou o backup do shard " + shardId);
@@ -35,6 +36,7 @@ public final class ZooKeeperPrimaryResolver implements PrimaryResolver {
 
     @Override
     public void assertLocalLeadership() {
+        // Antes de escrever, confirma liderança, sincronização e quórum de persistência.
         LeadershipRecord leader = replicas.leader(localReplica.shardId());
         if (leader.replicaId() != localReplica.replicaId()) {
             throw new ShardUnavailableException("esta réplica já não é primary na época " + leader.epoch());
