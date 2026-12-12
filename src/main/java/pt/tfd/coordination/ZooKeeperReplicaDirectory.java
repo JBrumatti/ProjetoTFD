@@ -416,6 +416,31 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         }
     }
 
+    /**
+     * I1: o primary só aceita escritas se houver pelo menos um backup registado como vivo.
+     * Uma réplica só se regista depois de estar em dia (I16), por isso um backup registado
+     * recebe todas as entradas pelo URB e grava-as mesmo que o primary falhe a seguir.
+     * Sem nenhum backup, o primary entregaria sozinho e a escrita perdia-se no failover (I12).
+     */
+    @Override
+    public boolean hasSynchronizedWriteQuorum(int shardId) {
+        ensureConnected();
+        try {
+            int backups = 0;
+            for (String child : client.getChildren(ZooKeeperPaths.shardChildren(shardId), false)) {
+                if (Integer.parseInt(child) != replica.replicaId()) {
+                    backups++;
+                }
+            }
+            return backups >= 1;
+        } catch (KeeperException | InterruptedException exception) {
+            if (exception instanceof InterruptedException) {
+                Thread.currentThread().interrupt();
+            }
+            return false;                                 // na dúvida, recusa a escrita (503)
+        }
+    }
+
     private void refreshAliveReplicas() throws InterruptedException, KeeperException {
         Set<Integer> aliveIds = new HashSet<>();
         for (String child : client.getChildren(ZooKeeperPaths.shardChildren(replica.shardId()), false)) {

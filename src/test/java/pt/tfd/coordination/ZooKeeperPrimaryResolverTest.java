@@ -47,6 +47,20 @@ class ZooKeeperPrimaryResolverTest {
     }
 
     @Test
+    void aceitaEscritasQuandoHaPeloMenosUmBackupVivoEmDia() {
+        ReplicaDirectory directory = mock(ReplicaDirectory.class);
+        when(directory.leader(0)).thenReturn(new LeadershipRecord(1, 1));
+        when(directory.leadershipReady(0, 1)).thenReturn(true);
+        when(directory.location(0, 1))
+                .thenReturn(new PrimaryLocation(0, 1, URI.create("http://shard0-r1:8080")));
+        when(directory.hasSynchronizedWriteQuorum(0)).thenReturn(true);
+        var local = new ReplicaProperties(1, 0, 9000, "target/test-data", List.of(),
+                "http://shard0-r1:8080", "localhost:2181");
+
+        new ZooKeeperPrimaryResolver(directory, local).assertLocalLeadership();   // não lança exceção
+    }
+
+    @Test
     void doesNotRouteTrafficToLeaderBeforeBackupSynchronization() {
         ReplicaDirectory directory = mock(ReplicaDirectory.class);
         when(directory.leader(0)).thenReturn(new LeadershipRecord(2, 8));
