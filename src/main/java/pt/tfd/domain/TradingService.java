@@ -67,21 +67,6 @@ public class TradingService {
     }
 
     public TradingService(int shardId, Catalog catalog, Ledger ledger, Fifo fifoReplication,
-                          Duration replicationTimeout) {
-        this(shardId, catalog, ledger, fifoReplication, replicationTimeout, new PrimaryResolver() {
-            @Override
-            public pt.tfd.routing.PrimaryLocation primaryOf(int requestedShard) {
-                throw new UnsupportedOperationException("Resolvedor não usado pelo teste");
-            }
-
-            @Override
-            public void assertLocalLeadership() {
-                // O construtor sem coordenação existe apenas para os testes unitários do serviço.
-            }
-        });
-    }
-
-    public TradingService(int shardId, Catalog catalog, Ledger ledger, Fifo fifoReplication,
                           Duration replicationTimeout, PrimaryResolver leadership) {
         this.shardId = shardId;
         this.catalog = catalog;
@@ -93,6 +78,11 @@ public class TradingService {
 
     public TradeResult execute(TradeCommand command) {
         checkShard(command.userId());
+        // As contas são fixas e iguais em todas as réplicas: uma conta inexistente é 404 seja qual
+        // for o estado da liderança (I20). Não lê nada que dependa da replicação.
+        if (ledger.portfolio(command.userId()).isEmpty()) {
+            throw new AccountNotFoundException(command.userId());
+        }
         leadership.assertLocalLeadership();
         writeLock.lock();
         try {
