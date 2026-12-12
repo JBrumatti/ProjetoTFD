@@ -49,9 +49,9 @@ o ZooKeeper regista o novo líder e a época, mas mantém a liderança não pron
 503 até o backup ser sincronizado. A transferência do log ainda não está ligada aos canais TCP.
 A sequência das operações continua global por shard.
 
-**Escritas:** enquanto a replicação não confirmar persistência em duas réplicas sincronizadas,
-compras e vendas respondem `503 SHARD_UNAVAILABLE`. A presença de um processo ou a entrega de
-uma mensagem não conta como confirmação de persistência (I1, I14). As leituras podem ser
+**Escritas:** o primary só aceita compras e vendas quando há pelo menos um backup registado
+como vivo no ZooKeeper (está em dia e recebe tudo pelo URB). Sem nenhum backup, respondem
+`503 SHARD_UNAVAILABLE`, porque a escrita só ficaria no primary e perdia-se no failover (I1, I12). As leituras podem ser
 encaminhadas ao primary publicado.
 
 A porta de replicação (9000) só é acessível entre contentores.
@@ -105,7 +105,7 @@ Para trabalhar na API basta uma réplica. O Compose arranca também os 3 ZooKeep
 
 ```bash
 docker compose up -d --build shard0-r1   # API em http://localhost:8001 (leituras de contas pares;
-                                         # escritas dão 503 até haver replicação sincronizada)
+                                         # escritas dão 503: falta um backup vivo)
 docker compose watch shard0-r1           # reconstrói ao gravar ficheiros em src/ (Ctrl+C para sair)
 ```
 
@@ -155,7 +155,7 @@ invariantes estão em [`docs/invariants.md`](docs/invariants.md).
 
 Este cenário demonstra o registo das réplicas, o primary inicial e a eleição depois de o primary
 morrer. Corre os comandos no PowerShell, na pasta do projeto. Este cenário começa com logs vazios.
-As compras e vendas devolvem 503 enquanto a replicação não confirmar persistência em duas réplicas.
+As compras e vendas só são aceites quando o primary tem pelo menos um backup vivo e em dia.
 O cenário demonstra o desempate entre logs iguais; a sincronização de logs diferentes ainda não
 está ligada aos canais TCP.
 

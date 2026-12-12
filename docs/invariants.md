@@ -47,7 +47,8 @@ confirmada. O código nunca deve tratar uma destas situações como se fosse a o
   - a gravação é **síncrona** (`fsync` ou commit durável). Uma escrita assíncrona, ainda
     em buffer, não conta como persistida, porque se perde se a réplica falhar;
   - a operação tem de estar persistida em réplicas suficientes para sobreviver à falha do
-    primary (ver a questão em aberto 1).
+    primary (ver a questão 1). O primary só aceita escritas quando há pelo menos um backup
+    registado como vivo (`hasSynchronizedWriteQuorum`).
 - **I2 — Atomicidade dentro do shard.** O saldo, as posições, o histórico e o
   resultado associado ao `requestId` são atualizados juntos, numa única transação local.
 - **I3 — Escritas em série.** Dentro de um shard, as escritas são processadas por
@@ -141,18 +142,27 @@ confirmada. O código nunca deve tratar uma destas situações como se fosse a o
 
 Os agentes não devem decidir estes pontos sozinhos.
 
-1. **Quando é que o primary confirma ao cliente?** *Respondida em parte pela aula de
-   durabilidade.*
-   - **Já decidido (aula):** a resposta só sai depois de a operação estar executada e
-     gravada de forma síncrona em disco (ver I1).
-   - **Falta decidir:** em **quantas réplicas** tem de estar gravada.
-   - **Consequência do nosso desenho:** no failover, o novo primary sai dos dois backups e
-     só se comparam os logs dos backups (I12). Se só o primary tiver gravado e falhar a
-     seguir, a operação perde-se. Por isso, gravar só no primary **não chega**. A opção
-     mínima compatível com I1 é o primary e **pelo menos um backup** terem gravado (2 de 3).
-     Para isso, o backup tem de confirmar ao primary *depois* de gravar. A entrega URB
-     (todas as réplicas não suspeitas *receberam*, I18) não é suficiente, porque receber
-     não é gravar.
+1. **Quando é que o primary confirma ao cliente? — decidido pelo grupo.**
+   - **Da aula:** a resposta só sai depois de a operação estar executada e gravada de forma
+     síncrona em disco (ver I1).
+   - **Porque gravar só no primary não chega:** no failover, o novo primary sai dos dois
+     backups e só se comparam os logs dos backups (I12). Se só o primary tiver a operação e
+     falhar a seguir, ela perde-se.
+   - **Decisão:** o primary só aceita uma escrita se houver **pelo menos um backup registado
+     como vivo** em `/tfd/replicas/{shard}` (`hasSynchronizedWriteQuorum`). Um backup só se
+     regista depois de estar em dia (I16) e, a partir daí, recebe todas as entradas pelo URB.
+     Como o URB só entrega quando todas as réplicas não suspeitas receberam (I18), quando o
+     primary responde esse backup já tem a entrada e acaba por gravá-la, mesmo que o primary
+     falhe a seguir. Para se perder, teriam de falhar também todos os backups antes de
+     gravar, o que fica fora do modelo de falhas.
+   - **Porque não basta o `leader-ready` (I13):** só diz que os backups estavam em dia no
+     início da época, e nunca volta a `false`. Se os dois backups falharem depois, o primary
+     ficaria sozinho a aceitar escritas.
+   - **Verifica-se antes e depois da replicação** (`assertLocalLeadership` no
+     `TradingService`). Se um backup ficar suspeito a meio, a entrega pode acontecer só com
+     o primary, mas nessa altura o nó do backup já desapareceu do ZooKeeper (suspeito = nó
+     apagado). A segunda verificação vê zero backups e responde 503, por isso o cliente
+     nunca recebe sucesso por uma escrita que só o primary tem.
 2. **Falhas com reinício vs. URB.** O URB das aulas assume que os processos falham e
    não voltam. Como as réplicas podem reiniciar, é preciso definir o que cada réplica
    grava em disco antes de reconhecer uma mensagem e o que recupera ao reiniciar.
@@ -212,8 +222,9 @@ Casos conhecidos que o grupo decidiu não tratar, por serem muito improváveis.
    Quando P1 continua, o seu FIFO ainda não leu a época nova e grava `s`.
    - **Continua garantido:** o cliente não recebe sucesso (a verificação depois da
      replicação falha, I11) e os backups têm logs iguais entre si.
-   - **Fica errado:** só o log de P1, que está excluído (I22). A reintegração compara os
-     hashes dos logs e não deixa P1 voltar com a entrada diferente (I16).
+   - **Fica errado:** só o log de P1, que está excluído (I22). Hoje a reintegração só
+     compara o `lastSequence`, por isso P1 pode voltar com essa entrada a mais. Comparar os
+     hashes dos logs (como na eleição) está por fazer.
    - No caso normal, os backups trocam as cópias em milissegundos e aplicam `s` antes da
      eleição: os três ficam com a mesma entrada, e a repetição do pedido devolve o
      resultado guardado (I6).

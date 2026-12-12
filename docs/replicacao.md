@@ -35,8 +35,9 @@ Uma compra no primary:
 Nos backups acontecem os passos 3 a 5, sem o 6.
 
 **Entregue, persistido e confirmado são coisas diferentes.** O ACK do URB quer dizer
-"recebi", não "gravei". Em quantas réplicas uma escrita tem de estar gravada antes de se
-confirmar ao cliente ainda está por decidir (questão em aberto 1).
+"recebi", não "gravei". Por isso o primary só aceita escritas quando há pelo menos um backup
+registado como vivo (`hasSynchronizedWriteQuorum`, questão 1 em `invariants.md`): esse backup
+já recebeu a entrada quando o URB a entrega, e grava-a mesmo que o primary falhe a seguir.
 
 ### Variáveis do `Fifo`
 
@@ -168,7 +169,8 @@ e atual, sem precisar de lock.
 | O primary falha depois de um backup a receber | Esse backup reencaminhou-a ao outro (`diffuse`). Quando os dois suspeitam do primary, deixam de esperar por ele e entregam-na |
 | O líder antigo acorda e continua um pedido a meio | Os backups suspeitam dele e não lhe fazem ACK (I22), e rejeitam a época antiga (I10). No líder antigo, o pedido falha com 503 pelo `installEpoch`, pela verificação da liderança ou pelo timeout (I11) |
 | O líder tem todos os ACKs e pára antes de gravar | Os backups já tinham trocado as cópias e gravado a entrada antes da eleição: os três ficam com ela. O cliente recebe 503, repete e recebe o resultado guardado (I6). O caso raro em que os backups não a gravaram está em "Limitações aceites" em `invariants.md` |
-| Uma réplica é suspeita e volta | Hoje volta logo, com o estado atrasado. A reintegração (por fazer) resolve isto |
+| Uma réplica é suspeita e volta | Não se regista enquanto estiver atrasada: pede ao líder o que falta (`SYNC_REQUEST`/`SYNC_ENTRY`) e só depois cria o nó em `/tfd/replicas` (I16) |
+| Os dois backups falham | O primary fica sem backups registados e recusa as escritas com 503, porque elas ficariam só nele (I1) |
 
 ### Proteções contra o líder antigo
 
