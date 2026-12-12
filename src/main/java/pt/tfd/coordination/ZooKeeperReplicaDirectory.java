@@ -480,7 +480,8 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
 
     /**
      * Reintegração (I16): no arranque e depois de a sessão expirar, a réplica só cria o nó
-     * "estou vivo" quando tiver o log até à mesma entrada que o líder. Até lá, as outras continuam
+     * "estou vivo" quando tiver o mesmo log que o líder: a mesma última entrada e os mesmos
+     * hashes (ver {@link ReplicaProgress}). Até lá, as outras continuam
      * a suspeitar dela e ignoram as suas mensagens do URB; só a transferência de estado passa.
      * Sem líder, espera: não há com quem se comparar. A eleição não precisa deste registo,
      * porque compara os logs publicados nos nós candidates (I12).
@@ -494,9 +495,13 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             return;                                   // sem líder: espera pela eleição
         }
         if (leader.replicaId() != replica.replicaId()) {
-            long leaderLast = readProgress(leader.replicaId()).lastSequence();
-            if (ledger.lastSequence() < leaderLast) {
+            ReplicaProgress leaderProgress = readProgress(leader.replicaId());
+            ReplicaProgress mine = ReplicaProgress.fromLog(replica.replicaId(), ledger.logEntries());
+            if (mine.lastSequence() < leaderProgress.lastSequence()) {
                 return;                               // ainda atrasada: o catchUp continua a pedir
+            }
+            if (!mine.isPrefixOf(leaderProgress)) {
+                return;                               // log diferente do líder (hashes): não volta
             }
         }
         // Sou o líder, ou já estou em dia com ele.
