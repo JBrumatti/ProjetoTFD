@@ -24,6 +24,7 @@ import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 import pt.tfd.ReplicaProperties;
 import pt.tfd.domain.exception.ShardUnavailableException;
+import pt.tfd.replication.StateTransfer;
 import pt.tfd.replication.ZooKeeperFailureDetector;
 import pt.tfd.storage.Ledger;
 import pt.tfd.routing.PrimaryLocation;
@@ -42,25 +43,30 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     private final CoordinationProperties coordination;
     private final StaticPrimaryResolver bootstrapPrimaries;
     private final Ledger ledger;
+    private final ZooKeeperFailureDetector failureDetector;
+    private volatile ZooKeeper client;
+    private final EpochNotifier epochs = new EpochNotifier();
+    private final StateTransfer stateTransfer;
+
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicBoolean reconnecting = new AtomicBoolean();
-    private final ZooKeeperFailureDetector failureDetector;
     private volatile boolean connected;
-    private volatile ZooKeeper client;
+    /** I16: enquanto for true, esta réplica não se regista como viva (está atrasada ou acabou de voltar). */
+    private volatile boolean waitingToRejoin = true;
     private volatile Thread electionThread;
     private volatile long publishedCandidateSequence = -1;
-    private final EpochNotifier epochs = new EpochNotifier();
 
     public ZooKeeperReplicaDirectory(
             ReplicaProperties replica,
             CoordinationProperties coordination,
             RoutingProperties routing,
-            Ledger ledger, ZooKeeperFailureDetector failureDetector) {
+            Ledger ledger, ZooKeeperFailureDetector failureDetector, StateTransfer stateTransfer) {
         this.replica = replica;
         this.coordination = coordination;
         this.bootstrapPrimaries = new StaticPrimaryResolver(routing);
         this.ledger = ledger;
         this.failureDetector = failureDetector;
+        this.stateTransfer = stateTransfer;
     }
 
     /**
@@ -81,7 +87,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             bootstrapInitialLeader();
             refreshEpoch();                    // num reinício, a época já existe e não é a 1
             startElectionMonitor();
-            log.info("Réplica {} do shard {} registada no ZooKeeper em {}",
+            log.info("Réplica {} do shard {} ligada ao ZooKeeper em {} (regista-se quando estiver em dia)",
                     replica.replicaId(), replica.shardId(), replica.httpUrl());
         } catch (InterruptedException exception) {
             Thread.currentThread().interrupt();
@@ -113,8 +119,8 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         ensurePersistentPath("/tfd/shards");
         ensurePersistentPath("/tfd/shards/" + replica.shardId());
         ensurePersistentPath(ZooKeeperPaths.candidates(replica.shardId()));
-        registerLocalReplica();
         registerLocalCandidate();
+        // O nó "estou vivo" só é criado pelo rejoinIfCaughtUp, quando o log estiver em dia (I16).
     }
 
     private void onEvent(WatchedEvent event) {
@@ -122,6 +128,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             connected = event.getState() == Watcher.Event.KeeperState.SyncConnected;
             if (event.getState() == Watcher.Event.KeeperState.Expired) {
                 publishedCandidateSequence = -1;
+                waitingToRejoin = true;           // os outros já não contam com ela: tem de se reintegrar
                 log.error("Sessão ZooKeeper expirada para a réplica {} do shard {}; coordenação suspensa",
                         replica.replicaId(), replica.shardId());
                 reconnectAfterExpiration();
@@ -276,6 +283,9 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                     refreshEpoch();
                     refreshAliveReplicas();
                     tryElectIfLeaderAbsent();
+                    publishLeaderProgress();
+                    rejoinIfCaughtUp();
+                    markReadyIfBackupsCaughtUp();
                 } catch (InterruptedException exception) {
                     Thread.currentThread().interrupt();
                 } catch (Exception exception) {
@@ -412,6 +422,102 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             aliveIds.add(Integer.parseInt(child));
         }
         failureDetector.update(aliveIds);
+    }
+
+    /**
+     * Lê quem é o líder e até onde vai o log dele, e passa isso ao StateTransfer, que pede as
+     * entradas em falta se esta réplica estiver atrasada (I13, I16).
+     */
+    private void publishLeaderProgress() throws KeeperException, InterruptedException {
+        LeadershipRecord leader = readLeaderOrNull();
+        if (leader == null) {
+            return;                                   // não há líder agora: tenta na ronda seguinte
+        }
+        stateTransfer.catchUp(leader.replicaId(), readProgress(leader.replicaId()));
+    }
+
+    /**
+     * Reintegração (I16): no arranque e depois de a sessão expirar, a réplica só cria o nó
+     * "estou vivo" quando tiver o log até à mesma entrada que o líder. Até lá, as outras continuam
+     * a suspeitar dela e ignoram as suas mensagens do URB; só a transferência de estado passa.
+     */
+    private void rejoinIfCaughtUp() throws KeeperException, InterruptedException {
+        if (!waitingToRejoin) {
+            return;
+        }
+        LeadershipRecord leader = readLeaderOrNull();
+        if (leader != null && leader.replicaId() != replica.replicaId()) {
+            long leaderLast = readProgress(leader.replicaId()).lastSequence();
+            if (ledger.lastSequence() < leaderLast) {
+                return;                               // ainda atrasada: o catchUp continua a pedir
+            }
+        }
+        // Em dia com o líder, ou não há líder para copiar (a eleição compara os logs, I12).
+        registerLocalReplica();
+        waitingToRejoin = false;
+        log.info("Réplica {} do shard {} reintegrada com o log até à entrada {}",
+                replica.replicaId(), replica.shardId(), ledger.lastSequence());
+    }
+
+    /** O líder atual, ou null se não houver nenhum neste momento. */
+    private LeadershipRecord readLeaderOrNull() throws KeeperException, InterruptedException {
+        try {
+            return LeadershipRecord.decode(
+                    client.getData(ZooKeeperPaths.leader(replica.shardId()), false, null));
+        } catch (KeeperException.NoNodeException noLeader) {
+            return null;
+        }
+    }
+
+    /** O progresso do log que uma réplica publicou no nó candidates. */
+    private ReplicaProgress readProgress(int replicaId) throws KeeperException, InterruptedException {
+        return ReplicaProgress.decode(
+                client.getData(ZooKeeperPaths.candidate(replica.shardId(), replicaId), false, null));
+    }
+
+    /**
+     * Só no líder: põe o leader-ready a true quando todos os backups vivos têm o log até à mesma
+     * entrada que o líder (I13). Sem nenhum backup vivo, fica a false e o shard não aceita escritas (I14).
+     */
+    private void markReadyIfBackupsCaughtUp() throws KeeperException, InterruptedException {
+        int shardId = replica.shardId();
+        LeadershipRecord leader = readLeaderOrNull();
+        if (leader == null || leader.replicaId() != replica.replicaId()) {
+            return;                                   // só o líder decide se está pronto
+        }
+
+        Stat readinessStat = new Stat();
+        LeadershipReadiness readiness = LeadershipReadiness.decode(
+                client.getData(ZooKeeperPaths.readiness(shardId), false, readinessStat));
+        if (readiness.ready() || readiness.epoch() != leader.epoch()) {
+            return;                                   // já está pronto
+        }
+
+        long mine = ledger.lastSequence();
+        int backupsInDay = 0;
+        for (String child : client.getChildren(ZooKeeperPaths.shardChildren(shardId), false)) {
+            int backupId = Integer.parseInt(child);
+            if (backupId == replica.replicaId()) {
+                continue;
+            }
+            ReplicaProgress backup;
+            try {
+                backup = readProgress(backupId);
+            } catch (KeeperException.NoNodeException notPublished) {
+                return;                                   // ainda não publicou o progresso
+            }
+            if (backup.lastSequence() != mine) {
+                return;                                   // este backup ainda está atrasado
+            }
+            backupsInDay++;
+        }
+        if (backupsInDay == 0) {
+            return;                                       // nenhum backup vivo
+        }
+        client.setData(ZooKeeperPaths.readiness(shardId),
+                new LeadershipReadiness(leader.epoch(), true).encode(), readinessStat.getVersion());
+        log.info("Primary {} do shard {} pronto na época {}: os backups têm o log até à entrada {}",
+                replica.replicaId(), shardId, leader.epoch(), mine);
     }
 
     private void ensureConnected() {

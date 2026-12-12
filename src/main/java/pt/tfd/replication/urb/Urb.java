@@ -72,7 +72,10 @@ public final class Urb implements SmartLifecycle {
     private final FailureDetector failureDetector;
     private final Transport transport;
     private final ReliableTcpChannel tcpChannel;
+
     private volatile Consumer<ReplicationMessage> onUrbDeliver;
+    private volatile Consumer<ReplicationMessage> onSync;
+
     private volatile boolean running;
     /** Guardado para sempre: sem isto, um MSG duplicado e atrasado seria entregue outra vez. */
     private final Map<ReplicationMessage.Key, MessageState> states = new HashMap<>();
@@ -132,12 +135,19 @@ public final class Urb implements SmartLifecycle {
         this.tcpChannel = null;
     }
 
-    public int selfId() {
-        return selfId;
-    }
-
     public void setDeliveryHandler(Consumer<ReplicationMessage> deliveryHandler) {
         this.onUrbDeliver = deliveryHandler;
+    }
+
+    public void setSyncHandler(Consumer<ReplicationMessage> syncHandler) {
+        this.onSync = syncHandler;
+    }
+
+    public int selfId() { return selfId; }
+
+    /** Envio direto, fora do protocolo URB (usado pela transferência de estado). */
+    public void send(int to, ReplicationMessage message) {
+        transport.send(to, message);
     }
 
     /** URB_broadcast(m): a própria réplica já recebeu {@code m}. */
@@ -164,9 +174,14 @@ public final class Urb implements SmartLifecycle {
             return;
         }
 
-        // peer was dead and is trying to synchronize
-        if (message.type() == ReplicationMessage.Type.SYNC_REQUEST) {
-            syncHandler.accept(message);
+        // Transferência de estado (I13, I16): não passa pelos filtros de suspeitos e de época.
+        if (message.type() == ReplicationMessage.Type.SYNC_REQUEST ||
+            message.type() == ReplicationMessage.Type.SYNC_ENTRY) {
+
+            Consumer<ReplicationMessage> handler = onSync;
+            if (handler != null) {
+                handler.accept(message);
+            }
             return;
         }
 
@@ -186,6 +201,7 @@ public final class Urb implements SmartLifecycle {
 
         if (message.epoch() < this.epoch) {
             log.warn("Mensagem de época passada ignorada. Sender {}, Época {}", message.senderId(), message.epoch());
+            return;
         }
         MessageState state = states.get(message.key());
         if (state == null) {                      // primeira receção de m

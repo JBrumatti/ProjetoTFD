@@ -9,7 +9,7 @@ public record ReplicationMessage(
         long epoch,
         TradeResult trade
 ) {
-    public enum Type { MSG, ACK, SYNC_REQUEST, SYNC_ENTRY, SYNC_DONE }
+    public enum Type { MSG, ACK, SYNC_REQUEST, SYNC_ENTRY }
     public Key key() { return new Key(epoch, sequenceNumber); }
     public record Key(long epoch, long sequenceNumber){}
 }

@@ -69,6 +69,10 @@ public class Fifo {
         return mySeq >= next;
     }
 
+    public synchronized long installedEpoch() {
+        return epoch;
+    }
+
     /** Instala uma época nova. As mensagens de épocas anteriores passam a ser rejeitadas (I10). */
     public synchronized void installEpoch(long newEpoch) {
         if (newEpoch < epoch) {
@@ -89,10 +93,6 @@ public class Fifo {
         waiting.keySet().removeIf(key -> key.epoch() < newEpoch);
     }
 
-    public synchronized long installedEpoch() {
-        return epoch;
-    }
-
     /** Chamado pelo URB, uma vez por mensagem, com o lock do URB. */
     synchronized void onUrbDeliver(ReplicationMessage message) {
         if (message.epoch() < epoch || message.sequenceNumber() < next) {
@@ -102,6 +102,10 @@ public class Fifo {
         pending.merge(message.sequenceNumber(), message,
                 (current, candidate) -> candidate.epoch() > current.epoch() ? candidate : current);
 
+        applyReadyMessages();
+    }
+
+    private void applyReadyMessages() {
         ReplicationMessage candidate;
         while ((candidate = pending.get(next)) != null) {
             if (ledger.lastSequence() != next - 1) {
@@ -117,5 +121,13 @@ public class Fifo {
                 applied.complete(delivered);
             }
         }
+    }
+
+    public synchronized void acceptSynced(long seq, TradeResult trade) {
+        if (seq < next)
+            return;
+
+        pending.put(seq, new ReplicationMessage(ReplicationMessage.Type.MSG, -1, seq, epoch, trade));
+        applyReadyMessages();
     }
 }

@@ -23,7 +23,9 @@ import pt.tfd.domain.exception.ShardUnavailableException;
 import pt.tfd.domain.model.Side;
 import pt.tfd.domain.model.TradeCommand;
 import pt.tfd.domain.model.TradeResult;
+import pt.tfd.coordination.ReplicaProgress;
 import pt.tfd.replication.ReplicationMessage;
+import pt.tfd.replication.StateTransfer;
 import pt.tfd.storage.InMemoryLedger;
 
 /**
@@ -40,6 +42,7 @@ class UrbFifoTest {
     private final Map<Integer, Urb> urbs = new HashMap<>();
     private final Map<Integer, Fifo> fifos = new HashMap<>();
     private final Map<Integer, InMemoryLedger> ledgers = new HashMap<>();
+    private final Map<Integer, StateTransfer> transfers = new HashMap<>();
     private final Map<Integer, Set<Integer>> suspectedBy = new HashMap<>();
     private final List<Envelope> network = new ArrayList<>();
     private final Set<Integer> crashed = new HashSet<>();
@@ -60,7 +63,9 @@ class UrbFifoTest {
                     new TradingDataProperties.AccountSeed(ACCOUNT, new BigDecimal("1000.00"))));
             urbs.put(self, urb);
             ledgers.put(self, ledger);
-            fifos.put(self, new Fifo(urb, ledger));
+            Fifo fifo = new Fifo(urb, ledger);
+            fifos.put(self, fifo);
+            transfers.put(self, new StateTransfer(urb, fifo, ledger));
         }
     }
 
@@ -180,6 +185,54 @@ class UrbFifoTest {
         assertThatThrownBy(applied::get).isInstanceOf(ExecutionException.class)
                 .hasCauseInstanceOf(ShardUnavailableException.class);
         assertThat(fifos.get(1).hasUndeliveredBroadcasts()).isFalse();
+    }
+
+    // ---------------------------------------------------- sincronização (I13, I16)
+
+    @Test
+    void entradasDoLiderForaDeOrdemSaoAplicadasPelaOrdemEUmaSoVez() {
+        Fifo fifo = fifos.get(3);
+
+        fifo.acceptSynced(2, trade(2));                           // chega primeiro a 2
+        assertThat(ledgers.get(3).lastSequence()).as("espera pela 1").isZero();
+
+        fifo.acceptSynced(1, trade(1));
+        fifo.acceptSynced(1, trade(1));                           // repetida: ignorada
+
+        assertThat(ledgers.get(3).trades(ACCOUNT)).extracting(TradeResult::tradeId)
+                .containsExactly("42-1", "42-2");
+    }
+
+    @Test
+    void replicaQueVoltaPedeAoLiderOQueFaltaEFicaIgualAEle() {
+        // A réplica 3 está em baixo; as outras suspeitam dela e continuam sem ela.
+        crash(3);
+        suspect(1, 3);
+        suspect(2, 3);
+        fifos.get(1).broadcast(trade(1));
+        fifos.get(1).broadcast(trade(2));
+        deliverAll();
+        assertThat(ledgers.get(1).lastSequence()).isEqualTo(2);
+        assertThat(ledgers.get(3).lastSequence()).isZero();
+
+        // Volta. Continua suspeita, mas o pedido de sincronização passa o filtro.
+        crashed.remove(3);
+        transfers.get(3).catchUp(1, ReplicaProgress.fromLog(1, ledgers.get(1).logEntries()));
+        deliverAll();
+
+        assertThat(ledgers.get(3).lastSequence()).isEqualTo(2);
+        assertThat(ledgers.get(3).trades(ACCOUNT)).extracting(TradeResult::tradeId)
+                .containsExactly("42-1", "42-2");
+    }
+
+    @Test
+    void catchUpNaoPedeNadaQuandoJaEstaEmDiaOuQuandoEOLider() {
+        ReplicaProgress leader = ReplicaProgress.fromLog(1, ledgers.get(1).logEntries());
+
+        transfers.get(1).catchUp(1, leader);                      // o próprio líder
+        transfers.get(2).catchUp(1, leader);                      // em dia (os dois sem entradas)
+
+        assertThat(network).isEmpty();
     }
 
     // ---------------------------------------------------- integração com o TradingService
