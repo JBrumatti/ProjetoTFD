@@ -24,7 +24,7 @@ resposta ainda está por decidir (questão 1 em `docs/invariants.md`). Não assu
 
 | Acontecimento | Quem | Quando |
 |---|---|---|
-| Entregue | camada FIFO-URB | há evidência de que 2 de 3 réplicas receberam a entrada |
+| Entregue | camada FIFO-URB | todas as réplicas não suspeitas receberam a entrada (I18) |
 | Persistido | cada réplica | a operação e o resultado foram gravados numa transação local |
 | Confirmado | primary → cliente | depois da persistência exigida pela regra de I1 |
 

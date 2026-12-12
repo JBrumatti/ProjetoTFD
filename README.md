@@ -70,10 +70,22 @@ O pacote `pt.tfd.communication` contém a base dos canais ponto a ponto fiáveis
 - `PeerAddress` representa o destino e interpreta endereços no formato
   `id@host:porta`, usado na configuração `PEERS`.
 
-**Estado atual:** o transporte e os seus testes estão implementados, mas ainda não estão
-ligados à aplicação nem à camada FIFO-URB. Assim, as réplicas do Compose ainda não trocam
-mensagens da aplicação através deste canal. A deduplicação também é mantida em memória;
-uma réplica reiniciada precisa de sincronizar o estado antes de voltar a participar.
+**Estado atual:** o canal está ligado à camada FIFO-URB, que o usa para trocar as mensagens
+de replicação entre as réplicas de um shard. A deduplicação é mantida em memória; uma réplica
+reiniciada precisa de sincronizar o estado antes de voltar a participar.
+
+## Replicação (FIFO-URB)
+
+O primary difunde cada escrita com FIFO-URB (`pt.tfd.replication.urb`). O URB entrega uma
+entrada quando **todas as réplicas não suspeitas** a receberam, e o FIFO aplica-as pela ordem
+do número de sequência. O detetor de falhas é o ZooKeeper: uma réplica é suspeita quando o seu
+nó em `/tfd/replicas/{shardId}` desaparece, e passa a ser tratada como falhada (as outras
+ignoram as suas mensagens) até se reintegrar. Cada mensagem leva a época do líder, e as
+mensagens de um líder antigo são rejeitadas.
+
+A explicação completa, com as threads, os locks, os cenários de falha e o que ainda falta
+(reintegração, sincronização depois da eleição), está em
+[`docs/replicacao.md`](docs/replicacao.md).
 
 Para executar apenas os testes do canal:
 
@@ -259,4 +271,5 @@ os volumes).
 
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): como trabalhar com branches e juntar à `main`.
 - [`docs/invariants.md`](docs/invariants.md): propriedades que o sistema tem de garantir.
+- [`docs/replicacao.md`](docs/replicacao.md): como funcionam a replicação, o detetor de falhas e as épocas.
 - [`AGENTS.md`](AGENTS.md): arquitetura e regras para agentes de IA.

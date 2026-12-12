@@ -68,9 +68,26 @@ Ideias principais:
 2. **Entregar só quando t + 1 processos receberam `m`:** pelo menos um deles é não-faltoso
    e garante que `m` chega aos restantes. É isto que dá a uniformidade.
 
-Com n = 3 e t = 1, **basta saber que 2 das 3 réplicas receberam `m`**:
-- o primary entrega depois do primeiro ACK de um backup;
-- um backup entrega logo ao receber `MSG(m)` do primary, porque já conta {ele próprio, primary}.
+### Adaptação no projeto (decisão do grupo, I18 e I22)
+
+O projeto **não usa a regra t + 1**. Usa um detetor de falhas (o ZooKeeper) e entrega quando
+**todas as réplicas não suspeitas** receberam `m`:
+
+```
+when rec_by[m] ⊇ (todas − suspeitas) and m not yet urb-delivered:
+    URB_deliver(m)
+```
+
+- Quando o conjunto de suspeitas muda, o URB reavalia todas as mensagens à espera
+  (`Urb.onSuspectedChange`), senão uma mensagem à espera de uma réplica que morreu nunca
+  seria entregue.
+- O `Diffuse` não envia para réplicas suspeitas.
+- Esta regra só garante a uniformidade se uma réplica suspeita estiver mesmo fora do jogo.
+  Como uma sessão do ZooKeeper pode expirar com a réplica viva, **uma réplica suspeita é
+  tratada como falhada** (I22): as outras ignoram as suas mensagens do URB (MSG e ACK), e
+  ela só volta a contar depois da reintegração (I16).
+- Sem suspeitas, a entrega espera pelas três réplicas: se uma estiver em baixo e ainda não
+  for suspeita, as escritas esperam (e podem dar 503 por timeout).
 
 O algoritmo **não é quiescente** (a tarefa `Diffuse` não termina sozinha). Na prática,
 param-se as retransmissões para `p_j` quando `j ∈ rec_by[m]`, ou quando o detetor de falhas

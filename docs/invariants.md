@@ -7,6 +7,24 @@ indicar o identificador (`I1`, `I2`, …) e ter um teste que a verifique.
 Modelo de falhas: cada shard tolera a paragem e o reinício de **uma** réplica de
 cada vez (n = 3, t = 1). A comunicação pode ter atrasos e interrupções transitórias.
 
+**Detetor de falhas — decidido pelo grupo.** O detetor é o ZooKeeper: uma réplica é
+suspeita quando o seu nó efémero em `/tfd/replicas/{shardId}` desaparece, isto é, quando a
+sua sessão expira. Uma sessão pode expirar com a réplica viva (pausa do garbage collector,
+`docker pause`, rede cortada só para o ZooKeeper): um timeout não prova uma falha. Por isso,
+**uma réplica suspeita é tratada como falhada** (I22). O sistema não consegue saber se ela
+morreu, então garante que, para os outros, ela deixa de ter efeito, como se tivesse morrido:
+
+- as outras réplicas deixam de contar com ela (a regra de entrega do URB não espera por ela,
+  I18) e ignoram tudo o que ela envia pelo URB, incluindo os ACKs;
+- sem os ACKs das outras, ela não consegue entregar nem gravar escritas novas, mesmo que
+  continue a correr e julgue ser líder;
+- ela só volta a contar como viva depois de se reintegrar (I16): até lá não se regista
+  no ZooKeeper e continua suspeita.
+
+Assim, a suspeita nunca está "errada": uma réplica que estava só lenta passa a estar
+falhada para todos os efeitos, e recupera como uma réplica que reiniciou. O custo é ter de
+se reintegrar; o ganho é que a regra "todos os não suspeitos receberam" fica correta.
+
 ## Três acontecimentos que não se podem confundir
 
 | Acontecimento | Significado |
@@ -56,11 +74,18 @@ confirmada. O código nunca deve tratar uma destas situações como se fosse a o
 - **I10 — Mensagens de épocas antigas são rejeitadas.** Cada mensagem de replicação
   leva a época em que foi enviada. Uma réplica que já instalou a época `e` rejeita
   mensagens de épocas anteriores, mesmo que o antigo primary ainda esteja em execução.
+  Ao instalar a época nova, a camada FIFO descarta as mensagens da época anterior que ainda
+  não foram aplicadas (o que já foi aplicado fica) e os pedidos do líder antigo que esperavam
+  pela replicação falham com 503. A época é lida do ZooKeeper em cada ronda do ciclo de
+  coordenação (250 ms).
 - **I11 — Um líder antigo não confirma escritas.** O primary suspende o atendimento
   quando perde a ligação ao ZooKeeper. Antes de retomar ou de responder a um pedido
   que ficou em curso, verifica no ZooKeeper que ainda é líder e que a sua época continua
   ativa. Se a verificação falhar ou o ZooKeeper estiver inacessível, continua suspenso.
-  Restabelecer a ligação, por si só, não recupera a liderança.
+  Restabelecer a ligação, por si só, não recupera a liderança. A liderança é verificada
+  no início de cada escrita e outra vez depois da replicação, antes de responder: um
+  processo pode parar entre a verificação e o envio, por isso a primeira verificação
+  sozinha não chega.
 - **I12 — Escolha do novo primary.** Após a expiração da sessão do primary, os backups
   instalam a nova época, comparam os logs persistidos e é escolhido o backup com o log
   mais completo. Em caso de empate, ganha o identificador mais baixo.
@@ -76,15 +101,23 @@ confirmada. O código nunca deve tratar uma destas situações como se fosse a o
   funcionamento do outro.
 - **I16 — Reintegração.** Uma réplica que volta (incluindo o antigo primary) só
   participa como backup depois de sincronizar o estado com o primary atual.
+- **I22 — Uma réplica suspeita é tratada como falhada.** As outras réplicas ignoram as
+  mensagens do URB (MSG e ACK) de uma réplica que suspeitam; só o pedido de sincronização
+  da reintegração passa. A réplica não volta a registar-se no ZooKeeper antes de concluir
+  a reintegração (I16). É esta invariante que torna correta a regra de entrega de I18.
 
 ## Protocolo
 
 - **I17 — FIFO-URB é obrigatório.** As entradas do log são disseminadas com o
-  algoritmo de Uniform Reliable Broadcast em CAMP_n,t[t < n/2] estudado nas aulas,
-  com ordem FIFO por emissor. Não é substituído por outro protocolo.
-- **I18 — Regra de entrega do URB.** A entrada só é entregue quando há evidência de
-  que pelo menos duas das três réplicas a receberam. A camada FIFO espera pelas
-  entradas anteriores do mesmo emissor antes de entregar.
+  algoritmo de Uniform Reliable Broadcast estudado nas aulas, com a regra de entrega
+  adaptada ao detetor de falhas (I18), e com ordem FIFO por emissor. Não é substituído
+  por outro protocolo.
+- **I18 — Regra de entrega do URB — alterada pelo grupo.** A entrada só é entregue
+  quando **todas as réplicas não suspeitas** a receberam (`rec_by ⊇ réplicas − suspeitas`).
+  Quando o conjunto de suspeitas muda, as mensagens à espera são reavaliadas. A regra das
+  aulas (t + 1, maioria) foi abandonada; esta só é correta porque uma réplica suspeita é
+  tratada como falhada (I22). A camada FIFO espera pelas entradas anteriores do mesmo
+  emissor antes de entregar.
 - **I19 — Canais fiáveis.** Os canais ponto a ponto retransmitem mensagens perdidas e
   descartam duplicados.
 
@@ -118,7 +151,8 @@ Os agentes não devem decidir estes pontos sozinhos.
      seguir, a operação perde-se. Por isso, gravar só no primary **não chega**. A opção
      mínima compatível com I1 é o primary e **pelo menos um backup** terem gravado (2 de 3).
      Para isso, o backup tem de confirmar ao primary *depois* de gravar. A entrega URB
-     (2 de 3 *receberam*) não é suficiente, porque receber não é gravar.
+     (todas as réplicas não suspeitas *receberam*, I18) não é suficiente, porque receber
+     não é gravar.
 2. **Falhas com reinício vs. URB.** O URB das aulas assume que os processos falham e
    não voltam. Como as réplicas podem reiniciar, é preciso definir o que cada réplica
    grava em disco antes de reconhecer uma mensagem e o que recupera ao reiniciar.
@@ -165,3 +199,21 @@ Os agentes não devem decidir estes pontos sozinhos.
      `requestId` e verificar que a compra só tem efeito uma vez (I6, I21). Parar uma
      réplica de entrada do shard 0 e verificar que as contas dos dois shards continuam
      acessíveis pelas restantes (I15, I21).
+
+## Limitações aceites
+
+Casos conhecidos que o grupo decidiu não tratar, por serem muito improváveis.
+
+1. **O líder antigo grava uma entrada que os backups rejeitam.** O primary P1 já tem os
+   ACKs de todos para a entrada `s`, mas para (pausa, `docker pause`) mesmo antes de a
+   entregar. A sessão expira e é eleito outro primary. Ao mesmo tempo, as cópias de `s`
+   trocadas entre os dois backups atrasam-se mais do que o timeout da sessão, por isso
+   nenhum backup a aplicou antes de instalar a época nova, e passam a rejeitá-la (I10).
+   Quando P1 continua, o seu FIFO ainda não leu a época nova e grava `s`.
+   - **Continua garantido:** o cliente não recebe sucesso (a verificação depois da
+     replicação falha, I11) e os backups têm logs iguais entre si.
+   - **Fica errado:** só o log de P1, que está excluído (I22). A reintegração compara os
+     hashes dos logs e não deixa P1 voltar com a entrada diferente (I16).
+   - No caso normal, os backups trocam as cópias em milissegundos e aplicam `s` antes da
+     eleição: os três ficam com a mesma entrada, e a repetição do pedido devolve o
+     resultado guardado (I6).
