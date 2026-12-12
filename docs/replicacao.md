@@ -200,7 +200,7 @@ e atual, sem precisar de lock.
    de aplicar entradas até ao fim da reintegração.
 3. **Limpeza do mapa `states` do `Urb`.** As entradas nunca são removidas, por isso a memória
    cresce com cada escrita.
-4. **Testes.** Falta um teste para o filtro de suspeitos no `Urb.receive`. O
+4. **Testes.** O filtro de suspeitos (I22) está coberto em `UrbFifoTest`. O
    `ZooKeeperReplicaDirectory` (eleição, `markReadyIfBackupsCaughtUp`, `rejoinIfCaughtUp`) não
    tem testes, e não há testes com um ZooKeeper real. Os cenários de demonstração de
    `invariants.md` ainda não foram verificados no Compose.
