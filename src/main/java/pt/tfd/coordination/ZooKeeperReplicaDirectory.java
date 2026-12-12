@@ -31,13 +31,13 @@ import pt.tfd.routing.PrimaryLocation;
 import pt.tfd.routing.RoutingProperties;
 import pt.tfd.routing.StaticPrimaryResolver;
 
-/** Regista a réplica na sessão ZooKeeper e publica o primary inicial do shard. */
+/** Regista a réplica, publica o primary inicial e acompanha eleições no ZooKeeper. */
 @Component
 @ConditionalOnProperty(prefix = "tfd.coordination", name = "enabled", havingValue = "true")
 public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartLifecycle {
 
     private static final Logger log = LoggerFactory.getLogger(ZooKeeperReplicaDirectory.class);
-    private static final String ROOT = "/tfd";
+    private static final String ROOT = "/tfd"; // Raiz de todos os dados de coordenação deste projeto.
 
     private final ReplicaProperties replica;
     private final CoordinationProperties coordination;
@@ -49,7 +49,9 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     private final StateTransfer stateTransfer;
 
     private final AtomicBoolean running = new AtomicBoolean();
+    // Impede iniciar mais do que uma tarefa de reconexão para a mesma réplica.
     private final AtomicBoolean reconnecting = new AtomicBoolean();
+    // Estado da ligação e recursos partilhados com o monitor de eleição.
     private volatile boolean connected;
     /** I16: enquanto for true, esta réplica não se regista como viva (está atrasada ou acabou de voltar). */
     private volatile boolean waitingToRejoin = true;
@@ -83,6 +85,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
             return;
         }
         try {
+            // Primeiro liga e regista os dados; depois tenta o bootstrap e inicia a eleição.
             connectAndRegister();
             bootstrapInitialLeader();
             refreshEpoch();                    // num reinício, a época já existe e não é a 1
@@ -100,6 +103,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private void connectAndRegister() throws Exception {
+        // Espera pela sessão ativa antes de criar ou atualizar qualquer nó.
         CountDownLatch connectedLatch = new CountDownLatch(1);
         ZooKeeper newClient = new ZooKeeper(replica.zookeeper(),
                 Math.toIntExact(coordination.sessionTimeout().toMillis()), event -> {
@@ -124,6 +128,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private void onEvent(WatchedEvent event) {
+        // As sessões expiradas perdem os nós efémeros e têm de ser recriadas.
         if (event.getType() == Watcher.Event.EventType.None) {
             connected = event.getState() == Watcher.Event.KeeperState.SyncConnected;
             if (event.getState() == Watcher.Event.KeeperState.Expired) {
@@ -140,6 +145,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         if (!running.get() || !reconnecting.compareAndSet(false, true)) {
             return;
         }
+        // A nova sessão volta a registar a réplica; não recupera automaticamente a liderança.
         Thread.ofVirtual().name("tfd-zookeeper-reconnect-" + replica.shardId() + "-" + replica.replicaId())
                 .start(() -> {
                     try {
@@ -179,6 +185,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private void ensurePersistentPath(String path) throws KeeperException, InterruptedException {
+        // Cria a estrutura duradoura; é normal outra réplica ter chegado primeiro.
         try {
             client.create(path, new byte[0], ZooDefs.Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);
         } catch (KeeperException.NodeExistsException ignored) {
@@ -187,6 +194,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private void registerLocalReplica() throws KeeperException, InterruptedException {
+        // Publica o endereço enquanto esta sessão estiver viva (nó efémero).
         String path = ZooKeeperPaths.replica(replica.shardId(), replica.replicaId());
         byte[] address = replica.httpUrl().getBytes(StandardCharsets.UTF_8);
         try {
@@ -203,6 +211,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private synchronized void registerLocalCandidate() throws KeeperException, InterruptedException {
+        // Publica apenas o resumo do log e atualiza-o quando a sequência local muda.
         String path = ZooKeeperPaths.candidate(replica.shardId(), replica.replicaId());
         Stat current = client.exists(path, false);
         if (current != null && current.getEphemeralOwner() == client.getSessionId()
@@ -233,6 +242,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private void removeLocalCandidate(String path) throws KeeperException, InterruptedException {
+        // Só apaga o candidato criado por esta sessão, nunca o de outra réplica.
         Stat stat = client.exists(path, false);
         if (stat != null && stat.getEphemeralOwner() == client.getSessionId()) {
             client.delete(path, stat.getVersion());
@@ -270,6 +280,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private void startElectionMonitor() {
+        // Cada réplica verifica periodicamente se o nó de liderança desapareceu.
         electionThread = Thread.ofVirtual()
                 .name("tfd-zookeeper-election-" + replica.shardId() + "-" + replica.replicaId())
                 .start(this::electionLoop);
@@ -316,6 +327,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private void tryElectIfLeaderAbsent() throws KeeperException, InterruptedException {
+        // Só há eleição quando não existe primary publicado no shard.
         int shardId = replica.shardId();
         if (client.exists(ZooKeeperPaths.leader(shardId), false) != null) {
             return;
@@ -336,6 +348,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
                 backups.add(candidate);
             }
         }
+        // A política compara os logs persistidos dos dois backups e escolhe o elegível.
         var decision = LogElectionPolicy.choose(backups, previousLeaderId);
         if (decision.isEmpty() || decision.orElseThrow().leaderReplicaId() != replica.replicaId()) {
             return;
@@ -348,6 +361,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         long nextEpoch = Math.addExact(currentEpoch, 1);
         Stat readinessStat = new Stat();
         client.getData(ZooKeeperPaths.readiness(shardId), false, readinessStat);
+        // Atualiza época, último líder, prontidão e líder numa única operação atómica.
         List<org.apache.zookeeper.Op> transaction = List.of(
                 org.apache.zookeeper.Op.setData(ZooKeeperPaths.epoch(shardId),
                         Long.toString(nextEpoch).getBytes(StandardCharsets.UTF_8), epochStat.getVersion()),
@@ -373,6 +387,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
 
     @Override
     public PrimaryLocation location(int shardId, int replicaId) {
+        // Lê o endereço HTTP registado para uma réplica que esteja ativa.
         ensureConnected();
         try {
             String path = ZooKeeperPaths.replica(shardId, replicaId);
@@ -390,6 +405,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
 
     @Override
     public LeadershipRecord leader(int shardId) {
+        // Lê quem é o primary e em que época está a operar.
         ensureConnected();
         try {
             return LeadershipRecord.decode(client.getData(ZooKeeperPaths.leader(shardId), false, null));
@@ -403,6 +419,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
 
     @Override
     public boolean leadershipReady(int shardId, long epoch) {
+        // Um estado de outra época ou ainda não pronto não autoriza encaminhamento.
         ensureConnected();
         try {
             LeadershipReadiness readiness = LeadershipReadiness.decode(
@@ -551,6 +568,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
     }
 
     private void ensureConnected() {
+        // Falha de coordenação significa que não se pode confiar numa leitura de liderança.
         if (!connected || client == null || !client.getState().isConnected()) {
             throw new ShardUnavailableException("ligação ao ZooKeeper indisponível");
         }
@@ -558,6 +576,7 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
 
     @Override
     public synchronized void stop() {
+        // Para o monitor e fecha a sessão, removendo os nós efémeros desta réplica.
         running.set(false);
         connected = false;
         Thread monitor = electionThread;

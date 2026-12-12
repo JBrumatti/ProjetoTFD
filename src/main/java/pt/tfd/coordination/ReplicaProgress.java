@@ -29,6 +29,7 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
     }
 
     public static ReplicaProgress fromLog(int replicaId, List<SequencedTrade> entries) {
+        // Calcula um hash por prefixo para comparar logs sem enviar operações ao ZooKeeper.
         List<String> digests = new ArrayList<>(entries.size() + 1);
         byte[] previous = sha256(new byte[0]);
         digests.add(HEX.formatHex(previous));
@@ -45,6 +46,7 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
     }
 
     public byte[] encode() {
+        // O resumo é texto simples: id, sequência final e hashes das sequências 0..N.
         StringBuilder text = new StringBuilder()
                 .append(replicaId).append('\n')
                 .append(lastSequence).append('\n');
@@ -57,6 +59,7 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
     }
 
     public static ReplicaProgress decode(byte[] bytes) {
+        // Valida o tamanho e o formato antes de aceitar o resumo de um candidato.
         if (bytes.length > MAX_ZNODE_BYTES) {
             throw new IllegalArgumentException("Resumo do log excede o limite seguro do ZooKeeper");
         }
@@ -84,12 +87,14 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
     }
 
     public boolean isPrefixOf(ReplicaProgress other) {
+        // Dois logs coincidem até ao fim deste resumo quando o hash nesse ponto é igual.
         return lastSequence <= other.lastSequence
                 && prefixDigests.get(Math.toIntExact(lastSequence))
                         .equals(other.prefixDigests.get(Math.toIntExact(lastSequence)));
     }
 
     private static byte[] hashEntry(byte[] previous, long sequence, TradeResult result) {
+        // Encadeia os dados relevantes de cada operação ao hash do prefixo anterior.
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (DataOutputStream output = new DataOutputStream(bytes)) {
