@@ -22,36 +22,36 @@ import pt.tfd.communication.ReliableTcpChannel;
 import pt.tfd.replication.FailureDetector;
 import pt.tfd.replication.ReplicationMessage;
 
-/**
- * Uniform Reliable Broadcast entre as réplicas de um shard, com detetor de falhas.
- *
- * <p>Algoritmo (decisão do grupo: entrega com detetor de falhas, sem a regra da maioria):
- * <ul>
- *   <li>ao receber {@code MSG(m)} de {@code p_k} pela primeira vez: {@code rec_by[m] = {i, k}}
- *       e difunde {@code m} às réplicas que ainda não a têm; responde sempre com {@code ACK(m)};</li>
- *   <li>ao receber {@code ACK(m)} de {@code p_k}: {@code rec_by[m] ∪= {k}};</li>
- *   <li>entrega {@code m} uma única vez quando {@code rec_by[m]} contém todas as réplicas não
- *       suspeitas pelo {@link FailureDetector}.</li>
- * </ul>
- * A retransmissão até ao ACK e a deduplicação ficam a cargo do canal (I19).
- *
- * <p>A regra só garante a uniformidade se uma réplica suspeita estiver mesmo fora do jogo. Como
- * uma sessão do ZooKeeper pode expirar com a réplica viva, uma réplica suspeita é tratada como
- * falhada (I22): o {@link #receive} ignora as suas mensagens (MSG e ACK), por isso ela não junta
- * ACKs e não entrega nada novo. Só o {@code SYNC_REQUEST} da reintegração (I16) passa à frente
- * deste filtro. Quando as suspeitas mudam, quem implementa o detetor tem de chamar
- * {@link #onSuspectedChange()}, senão as mensagens à espera da réplica que falhou nunca são
- * entregues.
- *
- * <p>Entregue não é persistido: a entrega passa a mensagem à camada FIFO, e o ACK é enviado
- * quando a mensagem é recebida, antes de qualquer gravação (questão em aberto 1).
- */
+// Uniform Reliable Broadcast entre as réplicas de um shard, com detetor de falhas (decisão do
+// grupo: entrega com detetor de falhas, sem a regra da maioria).
+//
+// - Ao receber MSG(m) de p_k pela primeira vez: rec_by[m] = {i, k} e difunde m às réplicas que
+//   ainda não a têm. Responde sempre com ACK(m).
+// - Ao receber ACK(m) de p_k: junta k a rec_by[m].
+// - Entrega m uma única vez quando rec_by[m] contém todas as réplicas não suspeitas.
+// - A retransmissão até ao ACK e a deduplicação ficam a cargo do canal TCP (I19).
+//
+// A regra só garante a uniformidade se uma réplica suspeita estiver mesmo fora do jogo. Como uma
+// sessão do ZooKeeper pode expirar com a réplica viva, uma réplica suspeita é tratada como falhada
+// (I22): as suas MSG e ACK são ignoradas, por isso ela não junta ACKs nem entrega nada novo. Só as
+// mensagens da transferência de estado (SYNC_REQUEST e SYNC_ENTRY, I16) passam à frente deste
+// filtro. Quando as suspeitas mudam, alguém tem de chamar onSuspectedChange, senão as mensagens à
+// espera da réplica que falhou nunca são entregues.
+//
+// Entregue não é persistido: a entrega passa a mensagem ao FIFO, que grava. O ACK é enviado quando
+// a mensagem é recebida, antes de qualquer gravação.
 @Component
 public final class Urb implements SmartLifecycle {
 
-    /** Envio ponto a ponto, fiável e possivelmente com duplicados e fora de ordem. */
+    // Envio ponto a ponto, fiável, possivelmente com duplicados e fora de ordem.
     @FunctionalInterface
     public interface Transport {
+        /**
+         * Envia a mensagem a uma réplica.
+         *
+         * @param to réplica de destino
+         * @param message mensagem
+         */
         void send(int to, ReplicationMessage message);
     }
 
@@ -62,6 +62,11 @@ public final class Urb implements SmartLifecycle {
         final Set<Integer> recBy = new HashSet<>();
         final CompletableFuture<Void> delivered = new CompletableFuture<>();
 
+        /**
+         * Cria o estado de uma mensagem ainda não entregue.
+         *
+         * @param message mensagem
+         */
         MessageState(ReplicationMessage message) {
             this.message = message;
         }
@@ -77,11 +82,18 @@ public final class Urb implements SmartLifecycle {
     private volatile Consumer<ReplicationMessage> onSync;
 
     private volatile boolean running;
-    /** Guardado para sempre: sem isto, um MSG duplicado e atrasado seria entregue outra vez. */
+    // Guardado para sempre: sem isto, um MSG duplicado e atrasado seria entregue outra vez.
     private final Map<ReplicationMessage.Key, MessageState> states = new HashMap<>();
 
     private long epoch;
 
+    /**
+     * Cria o URB sobre o canal TCP, com os pares de PEERS. A porta só abre em start.
+     *
+     * @param replicaProperties configuração desta réplica
+     * @param failureDetector diz que réplicas são suspeitas
+     * @param mapper converte as mensagens de e para JSON
+     */
     @Autowired
     public Urb(ReplicaProperties replicaProperties, FailureDetector failureDetector, ObjectMapper mapper) {
         this.selfId = replicaProperties.replicaId();
@@ -123,7 +135,14 @@ public final class Urb implements SmartLifecycle {
         };
     }
 
-    /** Para testes e para ligar o URB a outro transporte. Não abre nenhuma porta TCP. */
+    /**
+     * Cria o URB sobre outro transporte, sem abrir nenhuma porta TCP (usado nos testes).
+     *
+     * @param selfId identificador desta réplica
+     * @param peerIds os outros membros do shard
+     * @param failureDetector diz que réplicas são suspeitas
+     * @param transport envio das mensagens
+     */
     public Urb(int selfId, Set<Integer> peerIds, FailureDetector failureDetector, Transport transport) {
         if (peerIds.contains(selfId)) {
             throw new IllegalArgumentException("A própria réplica não pode estar nos peers");
@@ -135,22 +154,43 @@ public final class Urb implements SmartLifecycle {
         this.tcpChannel = null;
     }
 
+    /**
+     * Regista quem recebe as mensagens entregues (o FIFO).
+     *
+     * @param deliveryHandler recebe cada mensagem entregue
+     */
     public void setDeliveryHandler(Consumer<ReplicationMessage> deliveryHandler) {
         this.onUrbDeliver = deliveryHandler;
     }
 
+    /**
+     * Regista quem trata as mensagens da transferência de estado.
+     *
+     * @param syncHandler recebe as mensagens SYNC
+     */
     public void setSyncHandler(Consumer<ReplicationMessage> syncHandler) {
         this.onSync = syncHandler;
     }
 
+    /** Devolve o identificador desta réplica. */
     public int selfId() { return selfId; }
 
-    /** Envio direto, fora do protocolo URB (usado pela transferência de estado). */
+    /**
+     * Envio direto, fora do protocolo URB, usado pela transferência de estado.
+     *
+     * @param to réplica de destino
+     * @param message mensagem
+     */
     public void send(int to, ReplicationMessage message) {
         transport.send(to, message);
     }
 
-    /** URB_broadcast(m): a própria réplica já recebeu {@code m}. */
+    /**
+     * URB_broadcast(m): marca m como recebida por esta réplica, difunde-a e devolve uma future que
+     * completa quando m for entregue.
+     *
+     * @param message MSG emitida por esta réplica
+     */
     public synchronized CompletableFuture<Void> broadcast(ReplicationMessage message) {
         if (message.type() != ReplicationMessage.Type.MSG || message.senderId() != selfId) {
             throw new IllegalArgumentException("Só se difundem MSG emitidas por esta réplica");
@@ -167,7 +207,11 @@ public final class Urb implements SmartLifecycle {
         return state.delivered;
     }
 
-    /** Receção de uma mensagem vinda do canal (ou do transporte de teste). */
+    /**
+     * Trata uma mensagem vinda do canal (ou do transporte de teste).
+     *
+     * @param message mensagem recebida
+     */
     public synchronized void receive(ReplicationMessage message) {
         if (message.senderId() == selfId || !peerIds.contains(message.senderId())) {
             log.warn("Mensagem de replicação de um emissor desconhecido ignorada: {}", message.senderId());
@@ -218,11 +262,16 @@ public final class Urb implements SmartLifecycle {
         tryDeliver(state);
     }
 
-    /** O detetor de falhas chama isto quando muda o conjunto de suspeitos. */
+    /** Reavalia todas as mensagens à espera. Chamado quando muda o conjunto de suspeitos. */
     public synchronized void onSuspectedChange() {
         states.values().forEach(this::tryDeliver);
     }
 
+    /**
+     * Entrega a mensagem se todas as réplicas não suspeitas já a receberam.
+     *
+     * @param state estado da mensagem
+     */
     private void tryDeliver(MessageState state) {
         if (state.delivered.isDone()) {
             return;
@@ -242,6 +291,11 @@ public final class Urb implements SmartLifecycle {
         }
     }
 
+    /**
+     * Reenvia a mensagem, como emissor, às réplicas que ainda não a têm e não são suspeitas.
+     *
+     * @param state estado da mensagem
+     */
     private void diffuse(MessageState state) {
         ReplicationMessage m = state.message;
         ReplicationMessage mine = new ReplicationMessage(          // emissor desta retransmissão
@@ -254,6 +308,11 @@ public final class Urb implements SmartLifecycle {
         }
     }
 
+    /**
+     * Passa a rejeitar MSG de épocas anteriores. Nunca recua.
+     *
+     * @param newEpoch época nova
+     */
     public synchronized void installEpoch(long newEpoch) {
         if (newEpoch > epoch)
             this.epoch = newEpoch;
@@ -261,6 +320,10 @@ public final class Urb implements SmartLifecycle {
 
     // ---- Ciclo de vida: o canal só abre depois de todos os beans existirem (handler registado)
 
+    /**
+     * Abre a porta de replicação. O Spring chama-o depois de criar todos os beans, para o FIFO já
+     * estar registado.
+     */
     @Override
     public synchronized void start() {
         if (running) {
@@ -276,6 +339,7 @@ public final class Urb implements SmartLifecycle {
         running = true;
     }
 
+    /** Fecha a porta de replicação. */
     @Override
     public synchronized void stop() {
         running = false;
@@ -288,6 +352,7 @@ public final class Urb implements SmartLifecycle {
         }
     }
 
+    /** Diz se o URB está a correr. */
     @Override
     public boolean isRunning() {
         return running;

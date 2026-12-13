@@ -10,18 +10,14 @@ import pt.tfd.domain.model.TradeResult;
 import pt.tfd.replication.ReplicationMessage;
 import pt.tfd.storage.Ledger;
 
-/**
- * Camada FIFO sobre o {@link Urb}: entrega as entradas do log pela ordem do número de sequência.
- *
- * <p>Só o primary difunde, por isso basta um contador {@code next} para o shard (em vez de um por
- * emissor). A sequência é global e continua entre épocas (questão 3, decidida pelo grupo).
- * <ul>
- *   <li><b>I3/I4</b>: a entrada {@code s} só é aplicada depois de {@code s - 1}, igual em todas
- *       as réplicas; o {@code my_seq} é atribuído aqui, nunca reutilizado;</li>
- *   <li><b>I10</b>: mensagens de épocas anteriores à instalada são rejeitadas;</li>
- *   <li>entregue não é persistido: a entrega FIFO chama {@link Ledger#commit}, que persiste.</li>
- * </ul>
- */
+// Camada FIFO sobre o Urb: aplica as entradas do log pela ordem do número de sequência.
+//
+// - Só o primary difunde, por isso basta um contador next para o shard, em vez de um por emissor.
+//   A sequência é global e continua entre épocas (questão 3, decidida pelo grupo).
+// - I3, I4: a entrada s só é aplicada depois de s - 1, igual em todas as réplicas. O mySeq é
+//   atribuído aqui e nunca reutilizado.
+// - I10: as mensagens de épocas anteriores à instalada são rejeitadas.
+// - Entregue não é persistido: a entrega FIFO chama Ledger.commit, que persiste.
 @Component
 public class Fifo {
 
@@ -29,14 +25,21 @@ public class Fifo {
     private final Ledger ledger;
 
     // Protegidos por "this".
-    private final Map<Long, ReplicationMessage> pending = new HashMap<>();    // mensagens pendentes devido ao sequence number
+    private final Map<Long, ReplicationMessage> pending = new HashMap<>();    // recebidas, à espera da anterior
     private long next;
     private long mySeq;
     private long epoch;
 
-    // escritas à espera de serem aplicadas (pro primary)
+    // Escritas deste primary à espera de serem aplicadas, por mensagem.
     private final Map<ReplicationMessage.Key, CompletableFuture<Long>> waiting = new ConcurrentHashMap<>();
 
+    /**
+     * Continua o log a partir da última entrada gravada e regista-se no URB para receber as
+     * entregas.
+     *
+     * @param urb URB desta réplica
+     * @param ledger onde as entradas são gravadas
+     */
     public Fifo(Urb urb, Ledger ledger) {
         this.urb = urb;
         this.ledger = ledger;
@@ -46,9 +49,11 @@ public class Fifo {
     }
 
     /**
-     * FIFO_broadcast: atribui o próximo número de sequência e difunde a operação.
+     * FIFO_broadcast: atribui o próximo número de sequência e difunde a operação. Devolve uma
+     * future que completa com a sequência quando a operação foi entregue e persistida nesta
+     * réplica.
      *
-     * @return completa com a sequência quando a operação foi entregue e persistida nesta réplica
+     * @param trade operação a replicar
      */
     public CompletableFuture<Long> broadcast(TradeResult trade) {
         CompletableFuture<Long> applied = new CompletableFuture<>();    // future que o TradingService vai esperar
@@ -64,16 +69,22 @@ public class Fifo {
         return applied;
     }
 
-    /** Há escritas difundidas por esta réplica que ainda não foram aplicadas localmente. */
+    /** Diz se há escritas difundidas por esta réplica que ainda não foram aplicadas aqui. */
     public synchronized boolean hasUndeliveredBroadcasts() {
         return mySeq >= next;
     }
 
+    /** Devolve a época instalada. */
     public synchronized long installedEpoch() {
         return epoch;
     }
 
-    /** Instala uma época nova. As mensagens de épocas anteriores passam a ser rejeitadas (I10). */
+    /**
+     * Instala uma época nova. As mensagens de épocas anteriores passam a ser rejeitadas (I10), e as
+     * escritas da época antiga que estavam à espera falham com ShardUnavailableException.
+     *
+     * @param newEpoch época a instalar, igual ou maior que a atual
+     */
     public synchronized void installEpoch(long newEpoch) {
         if (newEpoch < epoch) {
             throw new IllegalArgumentException("Época " + newEpoch + " anterior à instalada " + epoch);
@@ -93,7 +104,12 @@ public class Fifo {
         waiting.keySet().removeIf(key -> key.epoch() < newEpoch);
     }
 
-    /** Chamado pelo URB, uma vez por mensagem, com o lock do URB. */
+    /**
+     * Chamado pelo URB, uma vez por mensagem, com o lock do URB. Guarda a entrada e aplica as que
+     * já podem ser aplicadas.
+     *
+     * @param message entrada entregue pelo URB
+     */
     synchronized void onUrbDeliver(ReplicationMessage message) {
         if (message.epoch() < epoch || message.sequenceNumber() < next) {
             return;                                   // época antiga (I10) ou já aplicada
@@ -105,6 +121,10 @@ public class Fifo {
         applyReadyMessages();
     }
 
+    /**
+     * Aplica, por ordem, as entradas seguidas a partir de next, e completa as futures das escritas
+     * deste primary.
+     */
     private void applyReadyMessages() {
         ReplicationMessage candidate;
         while ((candidate = pending.get(next)) != null) {
@@ -123,6 +143,13 @@ public class Fifo {
         }
     }
 
+    /**
+     * Recebe uma entrada da transferência de estado. Segue o mesmo caminho das entregas do URB, por
+     * isso também é aplicada por ordem e nunca salta uma posição.
+     *
+     * @param seq número de sequência
+     * @param trade operação
+     */
     public synchronized void acceptSynced(long seq, TradeResult trade) {
         if (seq < next)
             return;
