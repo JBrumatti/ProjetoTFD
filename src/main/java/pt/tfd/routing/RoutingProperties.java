@@ -8,19 +8,14 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
-/**
- * Configuração do encaminhamento ({@code tfd.routing} em {@code application.yml}).
- *
- * @param primaries      primary de cada shard, no formato {@code shard=réplica@url}
- *                       (ex.: {@code 0=1@http://shard0-r1:8080}). Provisório, até a coordenação
- *                       publicar a liderança no ZooKeeper.
- * @param connectTimeout tempo máximo para abrir a ligação ao primary
- * @param readTimeout    tempo máximo à espera da resposta do primary
- * @param maxInFlightPerShard reencaminhamentos em curso, no máximo, para cada shard de destino.
- *                       Um primary pausado (aceita ligações mas não responde) prende uma thread
- *                       por pedido até ao timeout; o limite impede que isso esgote as threads
- *                       desta réplica e afete o outro shard (I15).
- */
+// Configuração do encaminhamento (tfd.routing em application.yml).
+//
+// - primaries: primary inicial de cada shard, no formato shard=réplica@url
+//   (ex.: 0=1@http://shard0-r1:8080). Ver StaticPrimaryResolver.
+// - connectTimeout: tempo máximo para abrir a ligação ao primary.
+// - readTimeout: tempo máximo à espera da resposta do primary.
+// - maxInFlightPerShard: reencaminhamentos em curso, no máximo, por shard de destino
+//   (ver RequestForwarder, I15).
 @Validated
 @ConfigurationProperties(prefix = "tfd.routing")
 public record RoutingProperties(

@@ -12,16 +12,15 @@ import org.springframework.stereotype.Component;
 import pt.tfd.domain.ShardMath;
 import pt.tfd.domain.exception.ShardUnavailableException;
 
-/**
- * Primary inicial por shard, lido da configuração ({@code tfd.routing.primaries}). Também serve
- * de bootstrap para o primeiro registo no ZooKeeper.
- *
- * <p><b>Provisório:</b> enquanto não houver coordenação nem failover, o primary de cada shard
- * não muda. Será substituído por uma implementação que lê a liderança do ZooKeeper.
- *
- * <p>Uma configuração mal escrita ou sem todos os shards impede o arranque, em vez de só falhar
- * no primeiro pedido.
- */
+// Primary fixo por shard, lido de tfd.routing.primaries. Tem dois usos:
+//
+// - Sem coordenação (tfd.coordination.enabled=false): encaminha as leituras, mas as escritas
+//   ficam suspensas, porque sem ZooKeeper não há prova de liderança (I11, I14).
+// - Com coordenação: o ZooKeeperReplicaDirectory usa-o só para saber que réplica publica a
+//   primeira liderança de cada shard. A partir daí manda o ZooKeeper.
+//
+// Uma configuração mal escrita ou sem todos os shards impede o arranque, em vez de só falhar no
+// primeiro pedido.
 @Component
 @ConditionalOnProperty(prefix = "tfd.coordination", name = "enabled", havingValue = "false", matchIfMissing = true)
 public class StaticPrimaryResolver implements PrimaryResolver {
@@ -30,11 +29,22 @@ public class StaticPrimaryResolver implements PrimaryResolver {
 
     private final Map<Integer, PrimaryLocation> primaries;
 
+    /**
+     * Lê os primaries da configuração (usado pelo Spring).
+     *
+     * @param routing configuração do encaminhamento
+     */
     @Autowired
     public StaticPrimaryResolver(RoutingProperties routing) {
         this(routing.primaries());
     }
 
+    /**
+     * Lê os primaries no formato shard=réplica@url. Lança IllegalArgumentException se uma entrada
+     * está mal escrita, repetida ou falta um shard.
+     *
+     * @param entries uma entrada por shard
+     */
     public StaticPrimaryResolver(List<String> entries) {
         Map<Integer, PrimaryLocation> parsed = new HashMap<>();
         for (String entry : entries) {
@@ -57,6 +67,11 @@ public class StaticPrimaryResolver implements PrimaryResolver {
         this.primaries = Map.copyOf(parsed);
     }
 
+    /**
+     * Devolve o primary configurado para o shard.
+     *
+     * @param shardId shard
+     */
     @Override
     public PrimaryLocation primaryOf(int shardId) {
         PrimaryLocation location = primaries.get(shardId);
@@ -66,6 +81,9 @@ public class StaticPrimaryResolver implements PrimaryResolver {
         return location;
     }
 
+    /**
+     * Recusa sempre: sem ZooKeeper não há prova de liderança, por isso as escritas ficam suspensas.
+     */
     @Override
     public void assertLocalLeadership() {
         throw new ShardUnavailableException(
