@@ -127,6 +127,8 @@ confirmada. O código nunca deve tratar uma destas situações como se fosse a o
 - **I20 — Erros distintos.** A API distingue: conta inexistente, símbolo ou quantidade
   inválidos, saldo ou posição insuficientes, shard temporariamente indisponível e
   conflito de `requestId`.
+  Um 503 não diz se a operação teve efeito (pode ter sido um timeout): o cliente repete-a
+  sempre com o mesmo `requestId` (questão 5).
 
 ## Cenários de demonstração
 
@@ -179,9 +181,8 @@ Os agentes não devem decidir estes pontos sozinhos.
    diz que "a API encaminha o pedido para o primary", mas não diz onde corre o
    encaminhamento nem quantas instâncias há. Se houver uma única instância, é um ponto
    único de falha: se parar, nenhum shard é acessível, embora as réplicas estejam bem.
-   - **Proposta: Active-Active, com cada réplica como ponto de entrada.** Implementada na
-     branch `feat/encaminhamento-replicas`, com o primary fixo por agora (ver
-     `docs/proposta-encaminhamento.md`).
+   - **Proposta: Active-Active, com cada réplica como ponto de entrada.** Já implementada na
+     `main`, com o primary lido do ZooKeeper (ver `docs/proposta-encaminhamento.md`).
      Qualquer réplica aceita o pedido, calcula `shardId = userId mod 2`, consulta o
      ZooKeeper e reencaminha-o para o primary desse shard (deixa de recusar com
      `WrongShardException`). O cliente conhece a lista de endereços e, se um não
@@ -199,11 +200,14 @@ Os agentes não devem decidir estes pontos sozinhos.
      porque a repetição com o mesmo `requestId` devolve o resultado guardado (I6). Um
      timeout ou um 503 no encaminhamento não prova que o primary falhou: o encaminhamento
      não marca réplicas como falhadas nem provoca mudanças de líder.
-   - **Falta decidir (I20):** quando o primary não responde a tempo, a entrada devolve
-     `503 SHARD_UNAVAILABLE`, igual ao 503 de um pedido que de certeza não teve efeito. Mas a
-     operação pode ter sido executada depois do timeout. Opções: (a) um código próprio para
-     "resultado desconhecido" (ex.: 504 ou `code` = `PRIMARY_TIMEOUT`); (b) manter o 503 e
-     fixar no contrato do cliente que um 503 se repete sempre com o mesmo `requestId`.
+   - **Timeout do primary (I20) — decidido pelo grupo.** Quando o primary não responde a
+     tempo, ou a replicação excede o timeout, a resposta é `503 SHARD_UNAVAILABLE`, igual ao 503
+     de um pedido que de certeza não teve efeito, embora a operação possa ter sido executada
+     depois do timeout. **Decisão:** manter o 503 e fixar no contrato do cliente que um 503 se
+     repete sempre com o mesmo `requestId`. A repetição é segura nos dois casos: se a operação
+     não foi executada, é executada agora; se foi, devolve o resultado guardado (I6). Um código
+     próprio para "resultado desconhecido" (504 ou `PRIMARY_TIMEOUT`) foi rejeitado porque não
+     mudaria o que o cliente deve fazer.
    - **Cenário de demonstração proposto:** enviar uma compra através de uma réplica,
      parar essa réplica antes da resposta, repetir o pedido noutra com o mesmo
      `requestId` e verificar que a compra só tem efeito uma vez (I6, I21). Parar uma

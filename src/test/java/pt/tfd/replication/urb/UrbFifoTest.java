@@ -146,6 +146,45 @@ class UrbFifoTest {
         assertThat(ledgers.get(2).lastSequence()).isEqualTo(1);
     }
 
+    // ------------------------------------------------- filtro de suspeitos (I22)
+
+    @Test
+    void liderSuspeitoQueContinuaACorrerNaoRecebeAcksNemGravaNada() {
+        // A sessão do primary 1 expirou, mas ele continua a correr e julga ser líder.
+        suspect(2, 1);
+        suspect(3, 1);
+
+        CompletableFuture<Long> applied = fifos.get(1).broadcast(trade(1));
+        deliverAll();
+
+        assertThat(applied).as("sem ACKs, o líder antigo nunca entrega").isNotDone();
+        ledgers.values().forEach(ledger -> assertThat(ledger.lastSequence()).isZero());
+    }
+
+    @Test
+    void mensagemDeReplicaSuspeitaNaoEConfirmadaNemDifundida() {
+        suspect(2, 3);
+
+        urbs.get(2).receive(new ReplicationMessage(ReplicationMessage.Type.MSG, 3, 1, 0, trade(1)));
+
+        assertThat(network).as("nem ACK para 3, nem reencaminhamento para 1").isEmpty();
+        assertThat(ledgers.get(2).lastSequence()).isZero();
+    }
+
+    @Test
+    void ackDeReplicaSuspeitaNaoContaDepoisDeElaVoltar() {
+        CompletableFuture<Long> applied = fifos.get(1).broadcast(trade(1));
+        deliverFirst(e -> e.from() == 1 && e.to() == 3);          // MSG 1 → 3
+        suspect(1, 3);                                            // a 3 fica suspeita antes do seu ACK chegar
+        deliverFirst(e -> e.from() == 3 && e.to() == 1);          // ACK 3 → 1: ignorado
+        unsuspect(1, 3);                                          // a 3 reintegra-se e volta a contar
+
+        deliverAll();                                             // a 2 recebe e confirma
+
+        assertThat(applied).as("o ACK ignorado da 3 não ficou registado").isNotDone();
+        assertThat(ledgers.get(1).lastSequence()).isZero();
+    }
+
     // ---------------------------------------------------------------- FIFO
 
     @Test
@@ -309,6 +348,11 @@ class UrbFifoTest {
 
     private void suspect(int by, int who) {
         suspectedBy.get(by).add(who);
+        urbs.get(by).onSuspectedChange();
+    }
+
+    private void unsuspect(int by, int who) {
+        suspectedBy.get(by).remove(who);
         urbs.get(by).onSuspectedChange();
     }
 }

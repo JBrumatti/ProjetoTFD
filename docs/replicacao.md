@@ -80,7 +80,7 @@ garante que ela deixa de ter efeito, como se tivesse morrido:
    saber. *(Por fazer.)*
 3. **Só volta depois de recuperar.** Não se regista no ZooKeeper antes de se reintegrar (I16).
    Enquanto não se registar, continua suspeita e a regra 1 continua a aplicar-se.
-   *(Por fazer: hoje o `reconnectAfterExpiration` regista-a logo.)*
+   *(Feito: `rejoinIfCaughtUp` só cria o nó depois de o log chegar à sequência do líder.)*
 
 Uma réplica que estava só lenta é tratada como uma que falhou e reiniciou: perde-se algum
 tempo na reintegração, mas nunca se perde nem se troca uma escrita.
@@ -184,22 +184,23 @@ e atual, sem precisar de lock.
 
 ## 6. O que falta
 
-1. **Reintegração (I16, I22): em curso.** Uma réplica que volta não se regista no ZooKeeper
-   sem antes copiar do líder as entradas que lhe faltam.
-   - Mensagens `SYNC_REQUEST` (até onde tenho), `SYNC_ENTRY` (uma entrada) e `SYNC_DONE`, pelo
-     mesmo canal TCP. O `SYNC_REQUEST` passa à frente do filtro de suspeitos.
-   - As entradas recebidas entram no `pending` do FIFO, que as aplica pela ordem.
-   - Antes de pedir, compara o hash do seu log com o do líder (publicado nos nós `candidates`).
-     Se forem diferentes, não volta. Falta o grupo decidir se pára com erro ou se apaga a base
-     de dados e copia tudo.
-   - Se, depois de voltar, o FIFO tiver um buraco (há entradas no `pending`, mas não a `next`),
-     pede outra vez as que faltam.
-   - Ao receber o `Expired`, o FIFO fica em pausa até ao fim da reintegração.
-2. **Sincronização depois da eleição (I13).** O backup atrasado pede ao novo líder o que lhe
-   falta. O líder põe o `leader-ready` a `true` quando os backups vivos tiverem o mesmo
-   progresso. Hoje, se os logs não forem iguais na eleição, o líder fica bloqueado para sempre.
-3. **`hasSynchronizedWriteQuorum`** devolve sempre `false`: com o ZooKeeper ligado, todas as
-   escritas dão 503. Depende da questão em aberto 1.
-4. **Testes.** Falta um teste para o filtro de suspeitos. Há 9 falhas antigas em
-   `TradingControllerTest` e `EntryFailureScenariosTest`, porque o `StaticPrimaryResolver`
-   recusa sempre as escritas. Não há testes com um ZooKeeper real.
+1. **Reintegração: comparar o conteúdo dos logs (I4, I16).** Já funciona: a réplica que volta
+   pede ao líder o que lhe falta (`SYNC_REQUEST`/`SYNC_ENTRY`, pelo mesmo canal TCP; o
+   `SYNC_REQUEST` passa à frente do filtro de suspeitos), as entradas entram no `pending` do
+   FIFO e a réplica só se regista quando chega à sequência do líder. Falta:
+   - comparar os **hashes** do log com os do líder (`ReplicaProgress.isPrefixOf`, como na
+     eleição), e não só o `lastSequence`. Hoje, uma réplica com uma entrada diferente (ver
+     "Limitações aceites" em `invariants.md`) volta sem ninguém dar por isso. O ponto está
+     marcado com um comentário em `StateTransfer.catchUp`. Falta o grupo decidir se a réplica
+     pára com erro ou se apaga a base de dados e copia tudo;
+   - limitar a frequência dos `SYNC_REQUEST`: hoje a réplica atrasada pede em cada ronda
+     (250 ms) e o líder reenvia toda a cauda do log de cada vez;
+   - aceitar `SYNC_ENTRY` só do líder atual.
+2. **Pausa do FIFO no `Expired` (I22, regra 2).** Ao receber o `Expired`, o FIFO devia deixar
+   de aplicar entradas até ao fim da reintegração.
+3. **Limpeza do mapa `states` do `Urb`.** As entradas nunca são removidas, por isso a memória
+   cresce com cada escrita.
+4. **Testes.** O filtro de suspeitos (I22) está coberto em `UrbFifoTest`. O
+   `ZooKeeperReplicaDirectory` (eleição, `markReadyIfBackupsCaughtUp`, `rejoinIfCaughtUp`) não
+   tem testes, e não há testes com um ZooKeeper real. Os cenários de demonstração de
+   `invariants.md` ainda não foram verificados no Compose.

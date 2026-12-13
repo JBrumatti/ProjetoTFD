@@ -46,8 +46,9 @@ Quando a sessão expira, os dois backups comparam os hashes cumulativos dos logs
 prefixo do outro, vence o mais completo; se forem iguais, vence o identificador mais baixo. Se
 os logs divergirem, não há eleição. Quando o vencedor tiver entradas que faltam ao outro backup,
 o ZooKeeper regista o novo líder e a época, mas mantém a liderança não pronta: o serviço devolve
-503 até o backup ser sincronizado. A transferência do log ainda não está ligada aos canais TCP.
-A sequência das operações continua global por shard.
+503 até o backup ser sincronizado. O backup atrasado pede as entradas em falta ao novo líder pelos
+canais TCP (`SYNC_REQUEST`/`SYNC_ENTRY`) e, quando todos os backups vivos o apanham, o líder marca
+a liderança como pronta. A sequência das operações continua global por shard.
 
 **Escritas:** o primary só aceita compras e vendas quando há pelo menos um backup registado
 como vivo no ZooKeeper (está em dia e recebe tudo pelo URB). Sem nenhum backup, respondem
@@ -137,6 +138,11 @@ Com Java 21 e Maven instalados também se pode usar `mvn verify` diretamente.
 
 As escritas recebem `symbol`, `quantity` e um `requestId` único por conta.
 
+**Respostas 503 (`SHARD_UNAVAILABLE`):** um 503 não diz se a operação teve efeito. Pode ter sido
+recusada logo, ou o primary pode tê-la executado depois de um timeout. O cliente repete-a sempre
+com o mesmo `requestId`, na mesma réplica ou noutra: se não foi executada, é executada agora; se
+já foi, recebe o resultado guardado, sem segundo efeito (I6).
+
 ## Cenários de falha
 
 As falhas são provocadas à mão. As réplicas não reiniciam sozinhas.
@@ -156,8 +162,7 @@ invariantes estão em [`docs/invariants.md`](docs/invariants.md).
 Este cenário demonstra o registo das réplicas, o primary inicial e a eleição depois de o primary
 morrer. Corre os comandos no PowerShell, na pasta do projeto. Este cenário começa com logs vazios.
 As compras e vendas só são aceites quando o primary tem pelo menos um backup vivo e em dia.
-O cenário demonstra o desempate entre logs iguais; a sincronização de logs diferentes ainda não
-está ligada aos canais TCP.
+O cenário demonstra o desempate entre logs iguais.
 
 Se quiseres começar do zero, remove os contentores e volumes antigos e arranca o sistema. **Este
 passo apaga os dados persistidos das réplicas e do ZooKeeper.** Se quiseres manter os dados, salta
@@ -262,9 +267,8 @@ docker compose down
 Se os logs forem diferentes mas compatíveis (um é prefixo do outro), vence o mais completo. Se
 tiverem o mesmo conteúdo, vence o identificador mais baixo. Se divergirem, a eleição não avança.
 Quando o vencedor tem entradas que faltam ao outro backup, a prontidão fica `false` e o serviço
-responde 503 até haver sincronização. Como a replicação de escritas ainda não está ligada, este
-cenário Compose não consegue criar uma diferença real entre os logs: essa regra é verificada pelos
-testes automatizados. Para limpar o estado e repetir o cenário, usa `docker compose down -v` (apaga
+responde 503 até haver sincronização. Essa regra é verificada pelos testes automatizados; um
+cenário Compose com logs diferentes ainda não foi preparado. Para limpar o estado e repetir o cenário, usa `docker compose down -v` (apaga
 os volumes).
 
 ## Mais informação
