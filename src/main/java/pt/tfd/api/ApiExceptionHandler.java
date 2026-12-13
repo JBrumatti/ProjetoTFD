@@ -23,27 +23,16 @@ import pt.tfd.domain.exception.UnknownSymbolException;
 import pt.tfd.domain.exception.WrongShardException;
 
 /**
- * Traduz as recusas em respostas HTTP distintas (I20), no formato Problem Details (RFC 9457)
- * com um campo {@code code} estável para os clientes.
- *
- * <table>
- *   <tr><th>Situação</th><th>HTTP</th><th>code</th></tr>
- *   <tr><td>Conta inexistente</td><td>404</td><td>ACCOUNT_NOT_FOUND</td></tr>
- *   <tr><td>Símbolo inválido</td><td>400</td><td>INVALID_SYMBOL</td></tr>
- *   <tr><td>Quantidade inválida</td><td>400</td><td>INVALID_QUANTITY</td></tr>
- *   <tr><td>Saldo insuficiente</td><td>422</td><td>INSUFFICIENT_FUNDS</td></tr>
- *   <tr><td>Posição insuficiente</td><td>422</td><td>INSUFFICIENT_SHARES</td></tr>
- *   <tr><td>Conflito de requestId</td><td>409</td><td>REQUEST_ID_CONFLICT</td></tr>
- *   <tr><td>Shard indisponível</td><td>503</td><td>SHARD_UNAVAILABLE</td></tr>
- *   <tr><td>Conta de outro shard (não devia acontecer: o pedido é reencaminhado)</td><td>421</td><td>WRONG_SHARD</td></tr>
- * </table>
+ * Traduz as recusas em respostas HTTP distintas (I20), no formato Problem Details (RFC 9457),
+ * com um campo {@code code} estável para os clientes. O mapa {@link #KINDS} é a tabela completa.
  */
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
-    /** 421: o pedido chegou a uma réplica que não serve a conta. */
+    /** 421: a conta é de outro shard. Não devia acontecer, porque o pedido é reencaminhado. */
     private static final HttpStatusCode MISDIRECTED_REQUEST = HttpStatusCode.valueOf(421);
 
+    // A procura é pela classe exata: uma exceção nova tem de ser acrescentada aqui.
     private static final Map<Class<? extends TradingException>, ErrorKind> KINDS = Map.of(
             AccountNotFoundException.class, new ErrorKind(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND"),
             UnknownSymbolException.class, new ErrorKind(HttpStatus.BAD_REQUEST, "INVALID_SYMBOL"),
@@ -64,12 +53,18 @@ public class ApiExceptionHandler {
             throw new IllegalStateException("Erro de aplicação sem mapeamento HTTP: " + e.getClass(), e);
         }
         var response = ResponseEntity.status(kind.status());
+        // Um 503 não prova que o primary falhou: o cliente pode repetir com o mesmo requestId (I6).
         if (e instanceof ShardUnavailableException) {
             response.header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
         }
         return response.body(problem(kind.status(), kind.code(), e.getMessage()));
     }
 
+    /**
+     * Erros da validação do corpo ({@link TradeRequest}). Usa os mesmos códigos que as recusas do
+     * domínio, para o cliente ver o mesmo {@code code} seja qual for a camada que recusou. Só o
+     * primeiro campo inválido é reportado.
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ProblemDetail> handleValidation(MethodArgumentNotValidException e) {
         FieldError field = e.getBindingResult().getFieldError();

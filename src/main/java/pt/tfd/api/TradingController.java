@@ -20,11 +20,10 @@ import pt.tfd.routing.Route;
 
 /**
  * API REST de compra e venda. Os erros são traduzidos em {@link ApiExceptionHandler}.
- * Uma repetição com o mesmo {@code requestId} devolve a mesma resposta que a original.
  *
- * <p>Qualquer réplica aceita qualquer pedido (Active-Active). Se não for o primary do shard da
- * conta, reencaminha o pedido para ele e devolve a resposta dele (ver {@link RequestRouter}).
- * As respostas reencaminhadas são as do primary, por isso o tipo de retorno é genérico.
+ * <p>Qualquer réplica aceita qualquer pedido. Se não for o primary do shard da conta, reencaminha-o
+ * e devolve a resposta do primary tal como veio (ver {@link RequestRouter}). Por isso os métodos
+ * devolvem {@code ResponseEntity<?>}.
  */
 @RestController
 @RequestMapping("/users/{id}")
@@ -73,6 +72,14 @@ public class TradingController {
         });
     }
 
+    /**
+     * Atende o pedido aqui ou reencaminha-o. {@code local} só corre quando a rota é local, para
+     * que uma réplica que não é o primary nunca execute a operação.
+     *
+     * @param op        último segmento do caminho ({@code buy}, {@code portfolio}...), usado para
+     *                  reconstruir o URL no primary
+     * @param forwarded o pedido trazia o cabeçalho {@link RequestForwarder#FORWARDED_HEADER}
+     */
     private ResponseEntity<?> dispatch(long id, String op, HttpMethod method, Object body, boolean forwarded,
             Supplier<?> local) {
         return switch (router.route(id, forwarded)) {
