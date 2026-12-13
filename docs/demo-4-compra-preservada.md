@@ -31,6 +31,24 @@ curl -i http://localhost:8003/users/42/trades
 
 No cenário com saldo inicial de 1.000 € e compra de duas ações ACME, a carteira continua com **800 € e 2 ACME**. No histórico, mostra que há **uma única entrada com o `requestId` da compra**.
 
+## 4. Reutilizar o mesmo `requestId` com uma quantidade diferente
+
+Cria outro JSON a partir de `BUY`. A substituição abaixo muda a quantidade de 2 para 3 e mantém o identificador original, mesmo que o tenhas personalizado na demonstração 2.
+
+```bash
+BUY_CONFLICT=${BUY/\"quantity\":2/\"quantity\":3}
+printf '%s\n' "$BUY_CONFLICT"
+
+curl -i http://localhost:8003/users/42/buy \
+  -H 'Content-Type: application/json' \
+  -d "$BUY_CONFLICT"
+
+curl -i http://localhost:8003/users/42/portfolio
+curl -i http://localhost:8003/users/42/trades
+```
+
+Confirma no JSON impresso que a quantidade é `3` e que o `requestId` coincide com o da compra original. Espera **HTTP `409 Conflict`** com o código **`REQUEST_ID_CONFLICT`**. O identificador já está associado à compra de duas ações. A carteira mantém os **800 € e 2 ACME** do cenário anterior e o histórico contém uma única entrada com esse identificador.
+
 Se fores demonstrar a sincronização de uma réplica que regressa, mantém a réplica 1 parada até criares uma nova compra. Se acabares a demonstração aqui, volta a iniciá-la.
 
 ```bash
