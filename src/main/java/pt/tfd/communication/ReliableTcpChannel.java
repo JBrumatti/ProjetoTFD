@@ -16,16 +16,26 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
-/**
- * Canal TCP ponto a ponto com retransmissão até ACK e entrega única em memória.
- * A identidade da mensagem é fornecida pela camada superior e não é inferida do payload.
- */
+// Canal TCP ponto a ponto com retransmissão até ao ACK e entrega única. É a base do URB.
+//
+// - Cada envio abre uma ligação nova e manda: MAGIC, tipo (DATA), identificador da mensagem,
+//   tamanho e payload. O recetor entrega o payload à camada de cima e responde com um ACK com o
+//   mesmo identificador.
+// - O ACK só segue depois de a camada de cima aceitar a mensagem. Quer dizer "entregue ao URB",
+//   não "persistida".
+// - O identificador vem da camada de cima, não é calculado a partir do payload. As mensagens já
+//   entregues ficam num conjunto em memória, que nunca é limpo e se perde num reinício: a camada
+//   de cima também tem de tolerar repetições.
+// - Uma ligação que falha ou demora não prova que o outro processo falhou: o envio simplesmente
+//   repete.
 public final class ReliableTcpChannel implements AutoCloseable {
 
+    // "TFD1" em ASCII: identifica as mensagens deste protocolo.
     private static final int MAGIC = 0x54464431;
     private static final byte DATA = 1;
     private static final byte ACK = 2;
     private static final int MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
+    // Pausa entre tentativas de envio.
     private static final Duration RETRY_DELAY = Duration.ofMillis(100);
 
     private final int localPort;
@@ -35,6 +45,12 @@ public final class ReliableTcpChannel implements AutoCloseable {
     private volatile ServerSocket serverSocket;
     private volatile Thread acceptThread;
 
+    /**
+     * Cria o canal, ainda sem abrir a porta.
+     *
+     * @param localPort porta onde escuta, ou 0 para o sistema escolher
+     * @param deliveryHandler recebe cada mensagem nova, uma única vez
+     */
     public ReliableTcpChannel(int localPort, Consumer<byte[]> deliveryHandler) {
         if (localPort < 0 || localPort > 65535) {
             throw new IllegalArgumentException("Porta TCP inválida");
@@ -43,7 +59,7 @@ public final class ReliableTcpChannel implements AutoCloseable {
         this.localPort = localPort;
     }
 
-    /** Inicia o servidor; a porta 0 permite ao sistema operativo escolher uma porta. */
+    /** Abre a porta e começa a aceitar ligações. Chamar outra vez não faz nada. */
     public synchronized void start() throws IOException {
 
         if (!running.compareAndSet(false, true)) {
@@ -62,6 +78,7 @@ public final class ReliableTcpChannel implements AutoCloseable {
         }
     }
 
+    /** Devolve a porta onde o canal escuta. Útil quando se pediu a porta 0. */
     public int localPort() {
         ServerSocket listener = serverSocket;
         if (listener == null || !listener.isBound()) {
@@ -71,8 +88,12 @@ public final class ReliableTcpChannel implements AutoCloseable {
     }
 
     /**
-     * Envia e repete a mesma identidade até receber ACK. Interrupção cancela o envio;
-     * uma falha de ligação não é interpretada como prova de falha do peer.
+     * Envia a mensagem e repete, com o mesmo identificador, até receber o ACK. Bloqueia até lá. Só
+     * pára se a thread for interrompida, e nesse caso lança InterruptedException.
+     *
+     * @param peer destino
+     * @param messageId identificador da mensagem, igual em todas as repetições
+     * @param payload conteúdo, no máximo 16 MiB
      */
     public void send(PeerAddress peer, UUID messageId, byte[] payload) throws InterruptedException {
         java.util.Objects.requireNonNull(peer, "peer");
@@ -83,6 +104,7 @@ public final class ReliableTcpChannel implements AutoCloseable {
         }
         while (!Thread.currentThread().isInterrupted()) {
             try (Socket socket = new Socket()) {
+                // 500 ms para ligar e 1 s à espera do ACK; depois repete.
                 socket.connect(new InetSocketAddress(peer.host(), peer.port()), 500);
                 socket.setSoTimeout(1000);
                 DataOutputStream output = new DataOutputStream(socket.getOutputStream());
@@ -108,6 +130,9 @@ public final class ReliableTcpChannel implements AutoCloseable {
         throw new InterruptedException("Envio TCP interrompido");
     }
 
+    /**
+     * Aceita ligações enquanto o canal está aberto, e trata cada uma numa thread virtual própria.
+     */
     private void acceptLoop() {
         while (running.get()) {
             try {
@@ -126,6 +151,12 @@ public final class ReliableTcpChannel implements AutoCloseable {
         }
     }
 
+    /**
+     * Lê uma mensagem, entrega-a se ainda não foi entregue e responde com o ACK. Uma mensagem mal
+     * formada é ignorada, sem ACK.
+     *
+     * @param socket ligação aceite
+     */
     private void handle(Socket socket) {
         try (socket;
              DataInputStream input = new DataInputStream(socket.getInputStream());
@@ -142,9 +173,11 @@ public final class ReliableTcpChannel implements AutoCloseable {
             if (payload.length != length) {
                 return;
             }
+            // Sob o lock, para duas cópias da mesma mensagem não serem entregues ao mesmo tempo. Só
+            // fica marcada como entregue se a camada de cima a aceitar sem erro.
             synchronized (delivered) {
                 if (!delivered.contains(messageId)) {
-                    deliveryHandler.accept(payload);        // sends to urb
+                    deliveryHandler.accept(payload);
                     delivered.add(messageId);
                 }
             }
@@ -158,6 +191,7 @@ public final class ReliableTcpChannel implements AutoCloseable {
         }
     }
 
+    /** Fecha a porta e pára de aceitar ligações. */
     @Override
     public synchronized void close() throws IOException {
         running.set(false);
