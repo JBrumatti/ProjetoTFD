@@ -5,51 +5,64 @@ import java.util.Optional;
 import pt.tfd.domain.model.Portfolio;
 import pt.tfd.domain.model.TradeResult;
 
-/**
- * Estado das contas do shard: saldos, posições, histórico e resultados por {@code requestId}.
- *
- * <p>É a fronteira com o armazenamento local da réplica. As implementações devem garantir:
- * <ul>
- *   <li><b>I2</b>: {@link #commit(TradeResult)} atualiza saldo, posição, histórico e resultado
- *       do {@code requestId} numa única transação local (tudo ou nada);</li>
- *   <li><b>I1</b>: quando {@code commit} termina, a operação está gravada de forma síncrona em
- *       disco (quando houver uma implementação persistente);</li>
- *   <li><b>I3</b>: cada {@code commit} recebe o número de sequência seguinte do shard.</li>
- * </ul>
- * As chamadas são feitas em série pelo {@link pt.tfd.domain.TradingService}.
- */
+// Estado das contas do shard: saldos, posições, histórico e resultados por requestId. É a fronteira
+// com o armazenamento local da réplica. As implementações têm de garantir:
+//
+// - I2: commit atualiza saldo, posição, histórico e resultado do requestId numa única transação
+//   local (tudo ou nada).
+// - I1: quando commit termina, a operação está gravada em disco de forma síncrona.
+// - I3: cada commit recebe o número de sequência seguinte do shard.
+//
+// O commit é chamado pelo FIFO, uma entrada de cada vez e pela ordem do log. As leituras vêm do
+// TradingService, da eleição e da transferência de estado.
 public interface Ledger {
 
-    /** Carteira atual da conta, ou vazio se a conta não existir neste shard. */
+    /**
+     * Devolve a carteira atual da conta, ou vazio se a conta não existe neste shard.
+     *
+     * @param userId conta
+     */
     Optional<Portfolio> portfolio(long userId);
 
-    /** Operações confirmadas da conta, pela ordem em que foram aplicadas. */
+    /**
+     * Devolve as operações confirmadas da conta, pela ordem em que foram aplicadas.
+     *
+     * @param userId conta
+     */
     List<TradeResult> trades(long userId);
 
-    /** Resultado guardado para o {@code requestId} na conta, se existir. */
+    /**
+     * Devolve o resultado guardado para o requestId na conta, se existir.
+     *
+     * @param userId conta
+     * @param requestId identificador do pedido
+     */
     Optional<TradeResult> findByRequestId(long userId, String requestId);
 
-    /** Número de operações já aplicadas à conta. */
+    /**
+     * Devolve o número de operações já aplicadas à conta.
+     *
+     * @param userId conta
+     */
     int tradeCount(long userId);
 
     /**
-     * Aplica a operação ao estado da conta e guarda o resultado pelo seu {@code requestId},
-     * atomicamente (I2). Devolve o número de sequência atribuído (I3).
+     * Aplica a operação e guarda o resultado pelo requestId, tudo de uma vez (I2), e devolve a
+     * sequência atribuída (I3). Lança IllegalStateException se a operação deixasse saldo ou posição
+     * negativos (I5), se o requestId já existe (I6), se foi calculada sobre outro saldo (sinal de
+     * divergência, I4) ou se a gravação falha. Quem aplica o log tem de parar nesse caso, nunca
+     * saltar a entrada.
      *
-     * <p>O saldo em {@code result} tem de ser o saldo atual mais ou menos {@code total}: uma
-     * operação calculada sobre um estado diferente é recusada em vez de aplicada. Numa réplica,
-     * esta exceção indica divergência (I4) e tem de parar a aplicação do log: nunca pode ser
-     * ignorada nem fazer saltar a entrada.
-     *
-     * @throws IllegalStateException se a operação deixasse saldo ou posição negativos (I5), se o
-     *                               {@code requestId} já estiver registado (I6) ou se a operação
-     *                               for incoerente com o estado da conta
+     * @param result operação a aplicar
      */
     long commit(TradeResult result);
 
-    /** Número de sequência da última operação aplicada no shard (0 se nenhuma). */
+    /** Devolve o número de sequência da última operação aplicada no shard (0 se nenhuma). */
     long lastSequence();
 
-    /** Log completo em ordem de sequência, para comparar prefixos durante uma eleição. */
+    /**
+     * Devolve o log completo por ordem de sequência, para a eleição e a transferência de estado
+     * compararem o progresso das réplicas.
+     */
     List<SequencedTrade> logEntries();
 }

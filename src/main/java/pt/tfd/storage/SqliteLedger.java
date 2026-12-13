@@ -25,11 +25,16 @@ import pt.tfd.domain.model.Side;
 import pt.tfd.domain.model.TradeResult;
 import pt.tfd.domain.TradingDataProperties;
 
-/**
- * Ledger durável e local a uma réplica, guardado num ficheiro SQLite em {@code DATA_DIR}.
- * Usa WAL e confirmações síncronas; a operação, a carteira, o histórico e o resultado por
- * {@code requestId} são gravados na mesma transação local (I1, I2, I3 e I6).
- */
+// Ledger durável e local a uma réplica, num ficheiro SQLite em DATA_DIR. A operação, a carteira, o
+// histórico e o resultado por requestId são gravados na mesma transação (I1, I2, I3, I6).
+//
+// - Modo WAL com synchronous=FULL: o commit só termina depois de a transação estar em disco (I1).
+// - Cada operação abre uma ligação nova. Por isso os PRAGMA de cada ligação (synchronous,
+//   foreign_keys) são aplicados sempre que se abre uma.
+// - Os valores em dinheiro são guardados como texto (BigDecimal.toPlainString), para não perder
+//   precisão.
+// - A chave (user_id, request_id) da tabela trades impede um segundo efeito do mesmo requestId
+//   também ao nível da base de dados (I6).
 @Component
 public class SqliteLedger implements Ledger {
 
@@ -38,6 +43,12 @@ public class SqliteLedger implements Ledger {
 
     private final String jdbcUrl;
 
+    /**
+     * Cria o diretório de dados, se não existir, e abre ou cria a base de dados da réplica.
+     *
+     * @param replica identificação e diretório de dados desta réplica
+     * @param data contas pré-carregadas
+     */
     public SqliteLedger(ReplicaProperties replica, TradingDataProperties data) {
         Path dataDirectory = Path.of(replica.dataDir()).toAbsolutePath().normalize();
         try {
@@ -53,6 +64,11 @@ public class SqliteLedger implements Ledger {
         log.info("Ledger SQLite inicializado para o shard {} em {}", replica.shardId(), databaseFile);
     }
 
+    /**
+     * Lê o saldo e as posições da conta.
+     *
+     * @param userId conta
+     */
     @Override
     public synchronized Optional<Portfolio> portfolio(long userId) {
         try (Connection connection = openConnection()) {
@@ -77,6 +93,11 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Lê o histórico da conta por ordem de sequência.
+     *
+     * @param userId conta
+     */
     @Override
     public synchronized List<TradeResult> trades(long userId) {
         List<TradeResult> results = new ArrayList<>();
@@ -96,6 +117,12 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Lê o resultado guardado para o requestId, se existir.
+     *
+     * @param userId conta
+     * @param requestId identificador do pedido
+     */
     @Override
     public synchronized Optional<TradeResult> findByRequestId(long userId, String requestId) {
         try (Connection connection = openConnection()) {
@@ -105,6 +132,11 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Conta as operações da conta.
+     *
+     * @param userId conta
+     */
     @Override
     public synchronized int tradeCount(long userId) {
         try (Connection connection = openConnection();
@@ -120,6 +152,12 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Aplica a operação numa transação. Se alguma verificação ou escrita falhar, desfaz tudo e
+     * lança IllegalStateException (I2).
+     *
+     * @param result operação a aplicar
+     */
     @Override
     public synchronized long commit(TradeResult result) {
         try (Connection connection = openConnection()) {
@@ -132,6 +170,7 @@ public class SqliteLedger implements Ledger {
                 rollback(connection, e);
                 throw storageFailure("persistir operação", e);
             } catch (RuntimeException e) {
+                // Recusas de apply (incoerência, I5, I6): desfaz e lança o mesmo erro.
                 rollback(connection, e);
                 throw e;
             }
@@ -140,6 +179,7 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /** Lê a sequência da última operação aplicada. */
     @Override
     public synchronized long lastSequence() {
         try (Connection connection = openConnection()) {
@@ -149,6 +189,7 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /** Lê o log completo por ordem de sequência. */
     @Override
     public synchronized List<SequencedTrade> logEntries() {
         List<SequencedTrade> entries = new ArrayList<>();
@@ -166,6 +207,13 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Ativa o WAL, cria as tabelas que faltam e carrega as contas deste shard. As contas que já
+     * existem não são tocadas, por isso um reinício mantém os saldos gravados.
+     *
+     * @param shardId shard desta réplica
+     * @param seeds contas de todos os shards
+     */
     private void initialize(int shardId, List<TradingDataProperties.AccountSeed> seeds) {
         try (Connection connection = DriverManager.getConnection(jdbcUrl)) {
             setJournalMode(connection);
@@ -223,6 +271,11 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Ativa o modo WAL e falha se o SQLite não o aceitar.
+     *
+     * @param connection ligação à base de dados
+     */
     private static void setJournalMode(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery("PRAGMA journal_mode=WAL")) {
@@ -232,6 +285,7 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /** Abre uma ligação já com os PRAGMA de durabilidade. Fecha-a se a configuração falhar. */
     private Connection openConnection() throws SQLException {
         Connection connection = DriverManager.getConnection(jdbcUrl);
         try {
@@ -247,6 +301,12 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Aplica os PRAGMA de cada ligação: escrita síncrona em disco, chaves estrangeiras e espera de
+     * 5 s por um lock.
+     *
+     * @param connection ligação à base de dados
+     */
     private static void configureDurability(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement()) {
             statement.execute("PRAGMA synchronous=FULL");
@@ -255,6 +315,13 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Verifica a operação contra o estado gravado e escreve o histórico, o saldo e a posição.
+     * Devolve a sequência atribuída. Corre dentro da transação aberta por commit.
+     *
+     * @param connection ligação com a transação aberta
+     * @param result operação a aplicar
+     */
     private static long apply(Connection connection, TradeResult result) throws SQLException {
         BigDecimal currentBalance = findBalance(connection, result.userId())
                 .orElseThrow(() -> new IllegalStateException("Conta inexistente: " + result.userId()));
@@ -273,6 +340,7 @@ public class SqliteLedger implements Ledger {
         BigDecimal expectedBalance = result.side() == Side.BUY
                 ? currentBalance.subtract(result.total())
                 : currentBalance.add(result.total());
+        // Uma operação calculada sobre outro saldo é sinal de divergência entre réplicas (I4).
         if (expectedTotal.compareTo(result.total()) != 0
                 || expectedBalance.compareTo(result.balance()) != 0) {
             throw new IllegalStateException("Operação incoerente com o estado da conta: " + result);
@@ -281,6 +349,7 @@ public class SqliteLedger implements Ledger {
             throw new IllegalStateException("Saldo ou posição negativos (I5): " + result);
         }
 
+        // Todas as verificações estão feitas. A operação fica com a sequência seguinte do shard (I3).
         long sequence = Math.addExact(lastSequence(connection), 1);
         try (PreparedStatement insert = connection.prepareStatement("""
                 INSERT INTO trades(sequence, trade_id, request_id, user_id, side, symbol,
@@ -330,6 +399,12 @@ public class SqliteLedger implements Ledger {
         return sequence;
     }
 
+    /**
+     * Lê o saldo da conta, ou vazio se não existe.
+     *
+     * @param connection ligação à base de dados
+     * @param userId conta
+     */
     private static Optional<BigDecimal> findBalance(Connection connection, long userId) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT balance FROM accounts WHERE user_id = ?")) {
@@ -340,6 +415,13 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Lê a quantidade detida da ação, ou 0.
+     *
+     * @param connection ligação à base de dados
+     * @param userId conta
+     * @param symbol símbolo da ação
+     */
     private static long findPosition(Connection connection, long userId, String symbol) throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement(
                 "SELECT quantity FROM positions WHERE user_id = ? AND symbol = ?")) {
@@ -351,6 +433,13 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Lê o resultado guardado para o requestId, se existir.
+     *
+     * @param connection ligação à base de dados
+     * @param userId conta
+     * @param requestId identificador do pedido
+     */
     private static Optional<TradeResult> findByRequestId(Connection connection, long userId, String requestId)
             throws SQLException {
         try (PreparedStatement statement = connection.prepareStatement("""
@@ -365,6 +454,11 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Converte uma linha da tabela trades numa operação.
+     *
+     * @param row linha atual do resultado
+     */
     private static TradeResult readTrade(ResultSet row) throws SQLException {
         return new TradeResult(
                 row.getString("trade_id"),
@@ -378,6 +472,11 @@ public class SqliteLedger implements Ledger {
                 new BigDecimal(row.getString("balance")));
     }
 
+    /**
+     * Lê a maior sequência gravada (0 se o log está vazio).
+     *
+     * @param connection ligação à base de dados
+     */
     private static long lastSequence(Connection connection) throws SQLException {
         try (Statement statement = connection.createStatement();
              ResultSet row = statement.executeQuery("SELECT COALESCE(MAX(sequence), 0) FROM trades")) {
@@ -386,6 +485,12 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Desfaz a transação. Se isso também falhar, junta o erro ao original em vez de o esconder.
+     *
+     * @param connection ligação com a transação aberta
+     * @param original erro que levou ao rollback
+     */
     private static void rollback(Connection connection, Exception original) {
         try {
             connection.rollback();
@@ -394,6 +499,12 @@ public class SqliteLedger implements Ledger {
         }
     }
 
+    /**
+     * Cria o erro de armazenamento com a ação que falhou.
+     *
+     * @param action o que se estava a fazer
+     * @param cause erro original
+     */
     private IllegalStateException storageFailure(String action, Exception cause) {
         return new IllegalStateException("Falha ao " + action + " no ledger SQLite local", cause);
     }
