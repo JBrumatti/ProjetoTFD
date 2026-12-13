@@ -226,9 +226,10 @@ Casos conhecidos que o grupo decidiu não tratar, por serem muito improváveis.
    Quando P1 continua, o seu FIFO ainda não leu a época nova e grava `s`.
    - **Continua garantido:** o cliente não recebe sucesso (a verificação depois da
      replicação falha, I11) e os backups têm logs iguais entre si.
-   - **Fica errado:** só o log de P1, que está excluído (I22). Hoje a reintegração só
-     compara o `lastSequence`, por isso P1 pode voltar com essa entrada a mais. Comparar os
-     hashes dos logs (como na eleição) está por fazer.
+   - **Fica errado:** só o log de P1, que está excluído (I22). A reintegração compara os
+     hashes dos logs publicados nos nós `candidates` e não deixa P1 voltar com a entrada
+     diferente (I16): P1 fica de fora, com um erro no log, até alguém apagar o seu volume e
+     o reiniciar.
    - No caso normal, os backups trocam as cópias em milissegundos e aplicam `s` antes da
      eleição: os três ficam com a mesma entrada, e a repetição do pedido devolve o
      resultado guardado (I6).

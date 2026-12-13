@@ -1,5 +1,7 @@
 package pt.tfd.replication;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 import pt.tfd.coordination.ReplicaProgress;
@@ -11,9 +13,12 @@ import pt.tfd.storage.SequencedTrade;
 @Component
 public class StateTransfer {
 
+    private static final Logger log = LoggerFactory.getLogger(StateTransfer.class);
+
     private final Urb urb;
     private final Fifo fifo;
     private final Ledger ledger;
+    private boolean divergenceReported;
 
     @Autowired
     public StateTransfer(Urb urb, Fifo fifo, Ledger ledger) {
@@ -42,11 +47,23 @@ public class StateTransfer {
 
     /** Chamado em cada ronda do ciclo, com o progresso do líder. */
     public void catchUp(int leaderId, ReplicaProgress leader) {
-        if (leaderId == urb.selfId() || ledger.lastSequence() >= leader.lastSequence())
+        if (leaderId == urb.selfId())
             return;
-//        if (!myLogIsPrefixOf(leader)) {
-//            log.error(...); return;
-//        }   // divergência
+
+        // I16: compara os hashes. Os logs só são compatíveis se um for o início do outro.
+        ReplicaProgress mine = ReplicaProgress.fromLog(urb.selfId(), ledger.logEntries());
+        if (!mine.isPrefixOf(leader) && !leader.isPrefixOf(mine)) {
+            if (!divergenceReported) {                    // avisa uma vez, não a cada 250 ms
+                log.error("O log da réplica {} diverge do log do líder {}: não sincroniza nem se reintegra",
+                        urb.selfId(), leaderId);
+                divergenceReported = true;
+            }
+            return;
+        }
+        divergenceReported = false;
+
+        if (mine.lastSequence() >= leader.lastSequence())
+            return;                                       // já está em dia
 
 //        if (pediHaMenosDe1s())
 //            return;                              // não inundar o líder
@@ -56,7 +73,7 @@ public class StateTransfer {
             new ReplicationMessage(
                     ReplicationMessage.Type.SYNC_REQUEST,
                     urb.selfId(),
-                    ledger.lastSequence(),
+                    mine.lastSequence(),
                     fifo.installedEpoch(),
                     null
             )

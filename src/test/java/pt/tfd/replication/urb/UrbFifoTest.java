@@ -275,6 +275,24 @@ class UrbFifoTest {
         assertThat(network).isEmpty();
     }
 
+    @Test
+    void replicaComLogDiferenteDoLiderNaoPedeNada() {
+        // O líder tem [42-1, 42-2]; a réplica 3 tem outra entrada na posição 1.
+        fifos.get(1).acceptSynced(1, trade(1));
+        fifos.get(1).acceptSynced(2, trade(2));
+        BigDecimal price = new BigDecimal("100.00");
+        TradeResult other = new TradeResult("42-1", "OUTRO", ACCOUNT, Side.BUY, "ACME", 1, price, price,
+                new BigDecimal("900.00"));                // a mesma compra, mas de outro pedido
+        fifos.get(3).acceptSynced(1, other);
+        ReplicaProgress leader = ReplicaProgress.fromLog(1, ledgers.get(1).logEntries());
+
+        transfers.get(3).catchUp(1, leader);
+
+        // Os hashes da entrada 1 não coincidem: não copia nada por cima de um log diferente (I16).
+        assertThat(network).isEmpty();
+        assertThat(ledgers.get(3).lastSequence()).isEqualTo(1);
+    }
+
     // ---------------------------------------------------- integração com o TradingService
 
     @Test
