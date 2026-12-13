@@ -1,15 +1,20 @@
 package pt.tfd.coordination;
 
-/** Indica se o novo primary já sincronizou a réplica atrasada para a época publicada. */
+// Estado do nó leader-ready: se o primary da época indicada já tem os backups em dia (I13).
+// Guardado no ZooKeeper como "época:true" ou "época:false".
 record LeadershipReadiness(long epoch, boolean ready) {
 
+    /** Converte para o conteúdo do nó ("época:pronto"). */
     byte[] encode() {
-        // Guarda o estado de sincronização associado a uma época específica.
         return (epoch + ":" + ready).getBytes(java.nio.charset.StandardCharsets.UTF_8);
     }
 
+    /**
+     * Lê o conteúdo do nó. Lança IllegalArgumentException se o formato ou a época forem inválidos.
+     *
+     * @param data conteúdo do nó
+     */
     static LeadershipReadiness decode(byte[] data) {
-        // Lê e valida o estado publicado antes de permitir servir pedidos.
         String[] parts = new String(data, java.nio.charset.StandardCharsets.UTF_8).split(":", -1);
         if (parts.length != 2 || !(parts[1].equals("true") || parts[1].equals("false"))) {
             throw new IllegalArgumentException("Estado de sincronização da liderança inválido");

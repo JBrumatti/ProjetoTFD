@@ -12,13 +12,28 @@ import java.util.List;
 import pt.tfd.domain.model.TradeResult;
 import pt.tfd.storage.SequencedTrade;
 
-/** Progresso e hashes cumulativos do log local, sem publicar os dados das contas no ZooKeeper. */
+// Resumo do log de uma réplica, publicado no ZooKeeper para a eleição e a reintegração compararem
+// logs sem enviar as operações.
+//
+// - prefixDigests tem um hash por prefixo do log, da entrada 0 (log vazio) até lastSequence.
+//   Cada hash encadeia o anterior com a entrada seguinte, por isso dois logs coincidem até à
+//   entrada n se o hash n for igual (I12, I16).
+// - O resumo cresce 65 bytes por entrada e o nó do ZooKeeper está limitado a 512 KiB: dá para
+//   cerca de 8000 entradas por shard.
 public record ReplicaProgress(int replicaId, long lastSequence, List<String> prefixDigests) {
 
     private static final int DIGEST_BYTES = 32;
+    // Abaixo do limite de 1 MiB por nó do ZooKeeper.
     private static final int MAX_ZNODE_BYTES = 512 * 1024;
     private static final HexFormat HEX = HexFormat.of();
 
+    /**
+     * Valida o resumo: um hash de 64 caracteres por prefixo, de 0 a lastSequence.
+     *
+     * @param replicaId réplica
+     * @param lastSequence última entrada do log
+     * @param prefixDigests hash de cada prefixo
+     */
     public ReplicaProgress {
         if (replicaId < 1 || lastSequence < 0 || prefixDigests == null
                 || prefixDigests.size() != lastSequence + 1
@@ -28,8 +43,13 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
         prefixDigests = List.copyOf(prefixDigests);
     }
 
+    /**
+     * Calcula o resumo a partir do log local. Lança IllegalStateException se o log tiver buracos.
+     *
+     * @param replicaId réplica
+     * @param entries log por ordem de sequência
+     */
     public static ReplicaProgress fromLog(int replicaId, List<SequencedTrade> entries) {
-        // Calcula um hash por prefixo para comparar logs sem enviar operações ao ZooKeeper.
         List<String> digests = new ArrayList<>(entries.size() + 1);
         byte[] previous = sha256(new byte[0]);
         digests.add(HEX.formatHex(previous));
@@ -45,8 +65,11 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
         return new ReplicaProgress(replicaId, entries.size(), digests);
     }
 
+    /**
+     * Converte para texto, uma linha por campo: réplica, última entrada e os hashes. Lança
+     * IllegalStateException se passar o limite do nó.
+     */
     public byte[] encode() {
-        // O resumo é texto simples: id, sequência final e hashes das sequências 0..N.
         StringBuilder text = new StringBuilder()
                 .append(replicaId).append('\n')
                 .append(lastSequence).append('\n');
@@ -58,8 +81,13 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
         return encoded;
     }
 
+    /**
+     * Lê o resumo publicado por uma réplica. Lança IllegalArgumentException se o tamanho ou o
+     * formato forem inválidos.
+     *
+     * @param bytes conteúdo do nó
+     */
     public static ReplicaProgress decode(byte[] bytes) {
-        // Valida o tamanho e o formato antes de aceitar o resumo de um candidato.
         if (bytes.length > MAX_ZNODE_BYTES) {
             throw new IllegalArgumentException("Resumo do log excede o limite seguro do ZooKeeper");
         }
@@ -86,15 +114,26 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
         }
     }
 
+    /**
+     * Diz se este log é um prefixo do outro (ou igual): o outro é pelo menos tão longo e o hash na
+     * última entrada deste coincide.
+     *
+     * @param other resumo do outro log
+     */
     public boolean isPrefixOf(ReplicaProgress other) {
-        // Dois logs coincidem até ao fim deste resumo quando o hash nesse ponto é igual.
         return lastSequence <= other.lastSequence
                 && prefixDigests.get(Math.toIntExact(lastSequence))
                         .equals(other.prefixDigests.get(Math.toIntExact(lastSequence)));
     }
 
+    /**
+     * Calcula o hash do prefixo seguinte: SHA-256 do hash anterior com os campos da entrada.
+     *
+     * @param previous hash do prefixo anterior
+     * @param sequence número da entrada
+     * @param result operação
+     */
     private static byte[] hashEntry(byte[] previous, long sequence, TradeResult result) {
-        // Encadeia os dados relevantes de cada operação ao hash do prefixo anterior.
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             try (DataOutputStream output = new DataOutputStream(bytes)) {
@@ -119,6 +158,11 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
         }
     }
 
+    /**
+     * Calcula o SHA-256.
+     *
+     * @param input dados
+     */
     private static byte[] sha256(byte[] input) {
         try {
             return MessageDigest.getInstance("SHA-256").digest(input);
@@ -127,6 +171,11 @@ public record ReplicaProgress(int replicaId, long lastSequence, List<String> pre
         }
     }
 
+    /**
+     * Escreve o valor sem zeros à direita, para 10.0 e 10.00 darem o mesmo hash.
+     *
+     * @param value valor em dinheiro
+     */
     private static String canonical(BigDecimal value) {
         return value.stripTrailingZeros().toPlainString();
     }
