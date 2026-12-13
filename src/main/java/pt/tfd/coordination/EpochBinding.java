@@ -5,19 +5,20 @@ import org.springframework.stereotype.Component;
 import pt.tfd.replication.urb.Fifo;
 import pt.tfd.replication.urb.Urb;
 
-/**
- * Liga as mudanças de época vistas no ZooKeeper ao FIFO e Urb, que passam a rejeitar as mensagens das
- * épocas anteriores (I10).
- *
- * <p>Fica num componente à parte para o {@link ZooKeeperReplicaDirectory} não depender do
- * {@link Fifo}/{@link Urb}: quando houver um detetor de falhas sobre o ZooKeeper, essa dependência fecharia o
- * ciclo diretório → FIFO → URB → detetor → diretório. O registo acontece antes de o diretório
- * arrancar (é um {@code SmartLifecycle}), por isso nenhuma época se perde.
- */
+// Liga as mudanças de época vistas no ZooKeeper ao URB e ao FIFO, que passam a rejeitar as
+// mensagens das épocas anteriores (I10). O registo é feito ao criar o bean, antes de o diretório
+// arrancar (é um SmartLifecycle), por isso nenhuma época se perde.
 @Component
 @ConditionalOnProperty(prefix = "tfd.coordination", name = "enabled", havingValue = "true")
 class EpochBinding {
 
+    /**
+     * Regista o URB e o FIFO como interessados nas mudanças de época.
+     *
+     * @param directory diretório ZooKeeper
+     * @param fifo camada FIFO
+     * @param urb URB
+     */
     EpochBinding(ZooKeeperReplicaDirectory directory, Fifo fifo, Urb urb) {
         directory.onEpochChange(urb::installEpoch);
         directory.onEpochChange(fifo::installEpoch);

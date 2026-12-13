@@ -7,12 +7,13 @@ import org.springframework.validation.annotation.Validated;
 
 @Validated
 @ConfigurationProperties(prefix = "tfd.coordination")
-/** Opções de ligação e sessão usadas pelo módulo de coordenação ZooKeeper. */
+// Opções da coordenação ZooKeeper (tfd.coordination em application.yml).
+//
+// - enabled: liga ou desliga o ZooKeeper (ZOOKEEPER_ENABLED).
+// - sessionTimeout: tempo sem contacto ao fim do qual o ZooKeeper dá a sessão como expirada.
+// - connectionTimeout: tempo máximo que o arranque espera pela primeira ligação.
 public record CoordinationProperties(
-        /** Liga ou desliga a integração com o ZooKeeper. */
         boolean enabled,
-        /** Tempo sem contacto após o qual o ZooKeeper considera a sessão expirada. */
         @NotNull Duration sessionTimeout,
-        /** Tempo máximo que o arranque espera pela primeira ligação. */
         @NotNull Duration connectionTimeout) {
 }

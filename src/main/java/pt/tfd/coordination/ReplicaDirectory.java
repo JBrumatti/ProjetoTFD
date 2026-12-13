@@ -2,21 +2,39 @@ package pt.tfd.coordination;
 
 import pt.tfd.routing.PrimaryLocation;
 
-/** Acesso às localizações, liderança e prontidão publicadas na coordenação. */
+// Localizações, liderança e prontidão publicadas na coordenação.
 public interface ReplicaDirectory {
 
-    /** Devolve o endereço de uma réplica ativa. */
+    /**
+     * Devolve o endereço de uma réplica registada como viva.
+     *
+     * @param shardId shard
+     * @param replicaId réplica
+     */
     PrimaryLocation location(int shardId, int replicaId);
 
-    /** Devolve o primary atual e a época publicada para o shard. */
+    /**
+     * Devolve o primary atual e a época do shard.
+     *
+     * @param shardId shard
+     */
     LeadershipRecord leader(int shardId);
 
-    /** Indica se o primary dessa época já sincronizou o backup necessário. */
+    /**
+     * Diz se o primary dessa época já tem os backups em dia (I13).
+     *
+     * @param shardId shard
+     * @param epoch época do primary
+     */
     boolean leadershipReady(int shardId, long epoch);
 
-    /** Só é verdadeiro quando o módulo de replicação confirmou persistência em duas réplicas. */
+    /**
+     * Diz se há pelo menos um backup registado como vivo, condição para aceitar escritas (questão
+     * 1). Por omissão diz que não, para falhar em segurança.
+     *
+     * @param shardId shard
+     */
     default boolean hasSynchronizedWriteQuorum(int shardId) {
-        // Implementações sem confirmação de quórum falham em segurança.
         return false;
     }
 }

@@ -3,14 +3,22 @@ package pt.tfd.coordination;
 import java.util.List;
 import java.util.Optional;
 
-/** Escolhe o log mais completo e só aceita diferenças que sejam prefixos válidos. */
+// Escolhe o novo primary entre os dois backups: ganha o log mais completo, mas só se o outro for
+// um prefixo dele (I12). Com logs do mesmo tamanho, têm de ser iguais e ganha o menor
+// identificador. Se os logs divergem, não escolhe ninguém.
 final class LogElectionPolicy {
 
     private LogElectionPolicy() {
     }
 
+    /**
+     * Escolhe o novo primary, ou devolve vazio se não há dois backups distintos, se o primary
+     * anterior está entre eles ou se os logs divergem.
+     *
+     * @param backups resumos dos logs dos dois backups
+     * @param previousLeaderId primary anterior, que fica de fora
+     */
     static Optional<ElectionDecision> choose(List<ReplicaProgress> backups, int previousLeaderId) {
-        // Exige os dois backups válidos; o primary anterior fica excluído desta comparação.
         if (backups.size() != 2
                 || backups.stream().anyMatch(progress -> progress.replicaId() == previousLeaderId)
                 || backups.get(0).replicaId() == backups.get(1).replicaId()) {

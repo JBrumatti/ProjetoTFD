@@ -22,28 +22,15 @@ import pt.tfd.domain.exception.TradingException;
 import pt.tfd.domain.exception.UnknownSymbolException;
 import pt.tfd.domain.exception.WrongShardException;
 
-/**
- * Traduz as recusas em respostas HTTP distintas (I20), no formato Problem Details (RFC 9457)
- * com um campo {@code code} estável para os clientes.
- *
- * <table>
- *   <tr><th>Situação</th><th>HTTP</th><th>code</th></tr>
- *   <tr><td>Conta inexistente</td><td>404</td><td>ACCOUNT_NOT_FOUND</td></tr>
- *   <tr><td>Símbolo inválido</td><td>400</td><td>INVALID_SYMBOL</td></tr>
- *   <tr><td>Quantidade inválida</td><td>400</td><td>INVALID_QUANTITY</td></tr>
- *   <tr><td>Saldo insuficiente</td><td>422</td><td>INSUFFICIENT_FUNDS</td></tr>
- *   <tr><td>Posição insuficiente</td><td>422</td><td>INSUFFICIENT_SHARES</td></tr>
- *   <tr><td>Conflito de requestId</td><td>409</td><td>REQUEST_ID_CONFLICT</td></tr>
- *   <tr><td>Shard indisponível</td><td>503</td><td>SHARD_UNAVAILABLE</td></tr>
- *   <tr><td>Conta de outro shard (não devia acontecer: o pedido é reencaminhado)</td><td>421</td><td>WRONG_SHARD</td></tr>
- * </table>
- */
+// Traduz as recusas em respostas HTTP distintas (I20), no formato Problem Details (RFC 9457),
+// com um campo "code" estável para os clientes. O mapa KINDS é a tabela completa.
 @RestControllerAdvice
 public class ApiExceptionHandler {
 
-    /** 421: o pedido chegou a uma réplica que não serve a conta. */
+    // 421: a conta é de outro shard. Não devia acontecer, porque o pedido é reencaminhado.
     private static final HttpStatusCode MISDIRECTED_REQUEST = HttpStatusCode.valueOf(421);
 
+    // A procura é pela classe exata: uma exceção nova tem de ser acrescentada aqui.
     private static final Map<Class<? extends TradingException>, ErrorKind> KINDS = Map.of(
             AccountNotFoundException.class, new ErrorKind(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND"),
             UnknownSymbolException.class, new ErrorKind(HttpStatus.BAD_REQUEST, "INVALID_SYMBOL"),
@@ -54,9 +41,15 @@ public class ApiExceptionHandler {
             ShardUnavailableException.class, new ErrorKind(HttpStatus.SERVICE_UNAVAILABLE, "SHARD_UNAVAILABLE"),
             WrongShardException.class, new ErrorKind(MISDIRECTED_REQUEST, "WRONG_SHARD"));
 
-    /** Pausa sugerida ao cliente antes de repetir um pedido recusado com 503. */
+    // Pausa sugerida ao cliente antes de repetir um pedido recusado com 503.
     static final String RETRY_AFTER_SECONDS = "1";
 
+    /**
+     * Converte uma recusa do domínio na resposta HTTP do mapa KINDS. Um 503 leva Retry-After,
+     * porque o cliente pode repetir com o mesmo requestId (I6).
+     *
+     * @param e recusa lançada pelo domínio
+     */
     @ExceptionHandler(TradingException.class)
     ResponseEntity<ProblemDetail> handleTrading(TradingException e) {
         ErrorKind kind = KINDS.get(e.getClass());
@@ -64,12 +57,19 @@ public class ApiExceptionHandler {
             throw new IllegalStateException("Erro de aplicação sem mapeamento HTTP: " + e.getClass(), e);
         }
         var response = ResponseEntity.status(kind.status());
+        // Um 503 não prova que o primary falhou: o cliente pode repetir com o mesmo requestId (I6).
         if (e instanceof ShardUnavailableException) {
             response.header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS);
         }
         return response.body(problem(kind.status(), kind.code(), e.getMessage()));
     }
 
+    /**
+     * Responde 400 a um corpo que falha a validação. Usa os mesmos códigos que o domínio e só
+     * reporta o primeiro campo inválido.
+     *
+     * @param e erro de validação do Spring
+     */
     @ExceptionHandler(MethodArgumentNotValidException.class)
     ResponseEntity<ProblemDetail> handleValidation(MethodArgumentNotValidException e) {
         FieldError field = e.getBindingResult().getFieldError();
@@ -84,12 +84,24 @@ public class ApiExceptionHandler {
         return ResponseEntity.badRequest().body(problem(HttpStatus.BAD_REQUEST, code, detail));
     }
 
+    /**
+     * Responde 400 a um JSON mal formado ou a um id que não é número.
+     *
+     * @param e erro de leitura do pedido
+     */
     @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
     ResponseEntity<ProblemDetail> handleMalformed(Exception e) {
         return ResponseEntity.badRequest()
                 .body(problem(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "Pedido mal formado"));
     }
 
+    /**
+     * Cria o corpo de erro com o campo "code".
+     *
+     * @param status estado HTTP
+     * @param code código estável para o cliente
+     * @param detail mensagem legível
+     */
     private static ProblemDetail problem(HttpStatusCode status, String code, String detail) {
         ProblemDetail problem = ProblemDetail.forStatusAndDetail(status, detail);
         problem.setProperty("code", code);

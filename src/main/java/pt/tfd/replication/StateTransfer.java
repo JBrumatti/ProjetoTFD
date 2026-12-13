@@ -10,6 +10,8 @@ import pt.tfd.replication.urb.Urb;
 import pt.tfd.storage.Ledger;
 import pt.tfd.storage.SequencedTrade;
 
+// Transferência de estado (I13, I16): uma réplica atrasada pede ao líder as entradas que lhe
+// faltam e aplica-as pelo FIFO, por ordem. Só o faz se o seu log for um prefixo do log do líder.
 @Component
 public class StateTransfer {
 
@@ -18,8 +20,16 @@ public class StateTransfer {
     private final Urb urb;
     private final Fifo fifo;
     private final Ledger ledger;
+    // Para avisar da divergência uma vez, e não a cada ronda.
     private boolean divergenceReported;
 
+    /**
+     * Cria a transferência de estado e regista-se no URB para receber as mensagens SYNC.
+     *
+     * @param urb URB desta réplica
+     * @param fifo camada FIFO, onde entram as entradas recebidas
+     * @param ledger log local
+     */
     @Autowired
     public StateTransfer(Urb urb, Fifo fifo, Ledger ledger) {
         this.urb = urb;
@@ -29,6 +39,11 @@ public class StateTransfer {
         urb.setSyncHandler(this::onMessage);
     }
 
+    /**
+     * Trata uma mensagem SYNC: um pedido de entradas ou uma entrada recebida.
+     *
+     * @param m mensagem recebida
+     */
     void onMessage(ReplicationMessage m) {
         switch (m.type()) {
             case SYNC_REQUEST -> sendLogAfter(m.senderId(), m.sequenceNumber());
@@ -36,6 +51,12 @@ public class StateTransfer {
         }
     }
 
+    /**
+     * Envia à réplica atrasada as entradas do log local depois da sequência indicada.
+     *
+     * @param to réplica que pediu
+     * @param after última sequência que ela já tem
+     */
     private void sendLogAfter(int to, long after) {
         for (SequencedTrade e : ledger.logEntries())
             if (e.sequence() > after)
@@ -45,7 +66,13 @@ public class StateTransfer {
                 );
     }
 
-    /** Chamado em cada ronda do ciclo, com o progresso do líder. */
+    /**
+     * Chamado em cada ronda do ciclo de coordenação. Se o log local é um prefixo do log do líder e
+     * está atrasado, pede-lhe as entradas que faltam (I16). Se os logs divergem, não sincroniza.
+     *
+     * @param leaderId líder atual
+     * @param leader progresso publicado pelo líder
+     */
     public void catchUp(int leaderId, ReplicaProgress leader) {
         if (leaderId == urb.selfId())
             return;

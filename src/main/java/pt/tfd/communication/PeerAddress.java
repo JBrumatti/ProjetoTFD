@@ -4,9 +4,16 @@ import java.util.Objects;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Endereço TCP de uma réplica do mesmo shard. */
+// Endereço TCP de uma réplica do mesmo shard.
 public record PeerAddress(int replicaId, String host, int port) {
 
+    /**
+     * Rejeita identificadores não positivos, hosts vazios e portas fora de 1-65535.
+     *
+     * @param replicaId identificador da réplica no shard
+     * @param host nome ou IP
+     * @param port porta de replicação
+     */
     public PeerAddress {
         if (replicaId < 1) {
             throw new IllegalArgumentException("replicaId tem de ser positivo");
@@ -19,7 +26,11 @@ public record PeerAddress(int replicaId, String host, int port) {
         }
     }
 
-    /** Lê a forma já usada em PEERS: {@code id@host:porta}. */
+    /**
+     * Lê um endereço no formato usado em PEERS: id@host:porta.
+     *
+     * @param value texto a ler
+     */
     public static PeerAddress parse(String value) {
 
         Pattern regex = Pattern.compile("(\\d+)@([^:@\\s]+):(\\d{1,5})");

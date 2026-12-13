@@ -2,25 +2,24 @@ package pt.tfd.routing;
 
 import pt.tfd.domain.exception.ShardUnavailableException;
 
-/**
- * Descobre o primary de um shard.
- *
- * <p>O modo de desenvolvimento usa {@link StaticPrimaryResolver}. Com coordenação ativa, o
- * resolvedor lê a liderança e o endereço efémero publicados no ZooKeeper.
- *
- * <p>A resposta é só uma indicação para encaminhar, e pode estar desatualizada. Uma réplica que
- * se veja a si própria como primary <b>não</b> fica com isso autorizada a confirmar escritas: a
- * verificação da I11 (sessão ativa, época e liderança confirmadas no ZooKeeper) e das I13/I14
- * tem de estar no caminho de escrita do primary, e não aqui.
- */
+// Descobre o primary de um shard: StaticPrimaryResolver sem coordenação, ZooKeeperPrimaryResolver
+// com coordenação.
+//
+// A resposta de primaryOf é só uma indicação para encaminhar e pode estar desatualizada. Não
+// autoriza escritas: para isso o caminho de escrita chama assertLocalLeadership (I11, I13, I14).
 public interface PrimaryResolver {
 
     /**
-     * @throws ShardUnavailableException se não se conhece o primary do shard
+     * Devolve o primary do shard. Lança ShardUnavailableException se não é conhecido.
+     *
+     * @param shardId shard
      */
     PrimaryLocation primaryOf(int shardId);
 
-    /** Valida, no próprio processo, que continua autorizado a aplicar e confirmar escritas. */
+    /**
+     * Confirma que esta réplica pode aplicar e confirmar escritas; senão lança
+     * ShardUnavailableException. Por omissão recusa sempre.
+     */
     default void assertLocalLeadership() {
         throw new ShardUnavailableException("o resolvedor não consegue validar a liderança local");
     }
