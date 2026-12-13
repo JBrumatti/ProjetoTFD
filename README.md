@@ -53,13 +53,21 @@ Um ACK de receção não significa que a operação já esteja gravada. Esta dis
 ### Requisitos
 
 - Docker Desktop instalado e iniciado (Docker Compose incluído).
-- PowerShell na pasta do repositório, no Windows.
-- Para compilar/testar fora do Docker: Java 21 e Maven. Em alternativa, usar `scripts/mvn.ps1`, que executa Maven em contentor.
+- PowerShell na pasta do repositório, no Windows, ou Bash no Linux.
+- Para compilar/testar fora do Docker: Java 21 e Maven. Em alternativa, no Windows usa `scripts/mvn.ps1` e no Linux `scripts/mvn.sh`; ambos executam Maven em contentor.
 
 Confirma que estás na pasta certa e que o Docker está disponível:
 
 ```powershell
 Get-Location
+docker version
+docker compose version
+```
+
+No Linux, usa `pwd` em vez de `Get-Location`; os comandos Docker são iguais:
+
+```bash
+pwd
 docker version
 docker compose version
 ```
@@ -100,9 +108,22 @@ docker compose up -d --build
 docker compose ps -a
 ```
 
+No Linux, os comandos Docker Compose são iguais:
+
+```bash
+docker compose up -d --build
+docker compose ps -a
+```
+
 Espera que as réplicas fiquem saudáveis. Podes observar o arranque com:
 
 ```powershell
+docker compose logs -f shard0-r1
+```
+
+Linux:
+
+```bash
 docker compose logs -f shard0-r1
 ```
 
@@ -119,11 +140,28 @@ curl.exe -i http://localhost:8012/actuator/health
 curl.exe -i http://localhost:8013/actuator/health
 ```
 
+No Linux, usa `curl` (sem o sufixo `.exe`):
+
+```bash
+curl -i http://localhost:8001/actuator/health
+curl -i http://localhost:8002/actuator/health
+curl -i http://localhost:8003/actuator/health
+curl -i http://localhost:8011/actuator/health
+curl -i http://localhost:8012/actuator/health
+curl -i http://localhost:8013/actuator/health
+```
+
 O resultado saudável inclui `"status":"UP"`. A interface Swagger está em `http://localhost:8001/swagger-ui.html`.
 
 ### Parar sem apagar os dados
 
 ```powershell
+docker compose down
+```
+
+Linux (o comando é igual):
+
+```bash
 docker compose down
 ```
 
@@ -139,11 +177,19 @@ docker compose up -d --build
 docker compose ps -a
 ```
 
+Linux:
+
+```bash
+docker compose down -v
+docker compose up -d --build
+docker compose ps -a
+```
+
 Não uses `down -v` se quiseres manter compras ou o estado da eleição.
 
 ## 5. Roteiro de apresentação
 
-Uma apresentação completa pode seguir esta ordem. Mantém duas janelas de PowerShell abertas: uma para comandos e outra para logs ou cliente ZooKeeper.
+Uma apresentação completa pode seguir esta ordem. Mantém duas janelas de terminal abertas (PowerShell ou Bash): uma para comandos e outra para logs ou cliente ZooKeeper. Os comandos `docker compose` e os comandos escritos dentro do prompt `zkCli` são iguais nos dois sistemas. Os blocos Bash abaixo mostram as diferenças de shell, HTTP e Maven.
 
 ### Passo 1 — Apresentar a arquitetura
 
@@ -162,6 +208,13 @@ docker compose ps -a
 curl.exe -i http://localhost:8001/actuator/health
 ```
 
+Linux/Bash (usa `curl` sem `.exe`; os comandos Docker são iguais):
+
+```bash
+docker compose ps -a
+curl -i http://localhost:8001/actuator/health
+```
+
 Explica que são processos independentes e que as seis APIs usam portas diferentes no computador. Os peers de replicação falam entre si pela porta 9000 dentro da rede Docker.
 
 ### Passo 3 — Mostrar o registo no ZooKeeper
@@ -174,11 +227,15 @@ docker compose exec zk2 zkServer.sh status
 docker compose exec zk3 zkServer.sh status
 ```
 
+Linux: estes comandos Docker Compose são iguais.
+
 Abre o cliente ZooKeeper:
 
 ```powershell
 docker compose exec zk1 zkCli.sh -server localhost:2181
 ```
+
+Linux: o comando é igual; também são iguais os comandos introduzidos depois de abrir o prompt `zkCli`.
 
 No prompt do `zkCli`, executa cada linha separadamente:
 
@@ -242,6 +299,12 @@ Para mostrar a mesma leitura no PowerShell:
 curl.exe -i http://localhost:8002/users/42/portfolio
 ```
 
+Linux:
+
+```bash
+curl -i http://localhost:8002/users/42/portfolio
+```
+
 Agora abre a carteira da conta 43 através da réplica 2 do shard 0. O encaminhamento deve levá-la ao shard 1:
 
 <http://localhost:8002/users/43/portfolio>
@@ -250,6 +313,12 @@ O mesmo pedido no PowerShell:
 
 ```powershell
 curl.exe -i http://localhost:8002/users/43/portfolio
+```
+
+Linux:
+
+```bash
+curl -i http://localhost:8002/users/43/portfolio
 ```
 
 Explica que a conta 42 vai para o shard 0 e a conta 43 para o shard 1; a réplica de entrada resolve o primary e encaminha o pedido. O corpo da carteira inclui saldo e posições.
@@ -283,11 +352,26 @@ Invoke-RestMethod -Method Post `
     -Body $buy
 ```
 
+Linux/Bash, para fazer o mesmo `POST`:
+
+```bash
+curl -i -X POST http://localhost:8002/users/42/buy \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"ACME","quantity":2,"requestId":"apresentacao-42-compra-001"}'
+```
+
 Atualiza as abas do navegador da carteira e do histórico da conta 42 (`Ctrl+R`). Também podes mostrar os mesmos `GET` pelo PowerShell:
 
 ```powershell
 Invoke-RestMethod -Method Get -Uri 'http://localhost:8001/users/42/portfolio'
 Invoke-RestMethod -Method Get -Uri 'http://localhost:8003/users/42/trades'
+```
+
+Linux/Bash:
+
+```bash
+curl -i http://localhost:8001/users/42/portfolio
+curl -i http://localhost:8003/users/42/trades
 ```
 
 O resultado da compra inclui `tradeId`, `requestId`, preço, total e saldo resultante. A carteira deve refletir duas ações ACME e saldo 800,00 €.
@@ -303,6 +387,15 @@ Invoke-RestMethod -Method Post `
     -Body $buy
 
 Invoke-RestMethod -Method Get -Uri 'http://localhost:8001/users/42/trades'
+```
+
+Linux/Bash, repetindo a mesma compra para demonstrar idempotência e consultando o histórico:
+
+```bash
+curl -i -X POST http://localhost:8003/users/42/buy \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"ACME","quantity":2,"requestId":"apresentacao-42-compra-001"}'
+curl -i http://localhost:8001/users/42/trades
 ```
 
 Atualiza a aba do histórico (`Ctrl+R`): deve conter apenas uma entrada com esse `requestId`. Para mostrar o conflito no Swagger, executa de novo a compra com o mesmo `requestId`, mas altera `quantity` para `3`; pelo PowerShell, faz o mesmo com este corpo:
@@ -322,6 +415,14 @@ try {
 } catch {
     $_.ErrorDetails.Message
 }
+```
+
+Linux/Bash, repetir o `requestId` com parâmetros diferentes (espera-se `409 REQUEST_ID_CONFLICT`):
+
+```bash
+curl -i -X POST http://localhost:8001/users/42/buy \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"ACME","quantity":3,"requestId":"apresentacao-42-compra-001"}'
 ```
 
 Deve ser um conflito `409 REQUEST_ID_CONFLICT`, sem alterar a carteira.
@@ -346,6 +447,16 @@ Invoke-RestMethod -Method Get -Uri 'http://localhost:8001/users/42/portfolio'
 Invoke-RestMethod -Method Get -Uri 'http://localhost:8001/users/42/trades'
 ```
 
+Linux/Bash:
+
+```bash
+curl -i -X POST http://localhost:8002/users/42/sell \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"ACME","quantity":1,"requestId":"apresentacao-42-venda-001"}'
+curl -i http://localhost:8001/users/42/portfolio
+curl -i http://localhost:8001/users/42/trades
+```
+
 Atualiza também as abas de carteira e histórico no navegador. O saldo volta a 900,00 € e a posição ACME fica em uma ação.
 
 ### Passo 8 — Mostrar validações e erros
@@ -360,6 +471,14 @@ curl.exe -i -X POST http://localhost:8001/users/42/buy `
   -d '{"symbol":"INEXISTENTE","quantity":1,"requestId":"demo-invalid-symbol"}'
 ```
 
+Linux/Bash:
+
+```bash
+curl -i -X POST http://localhost:8001/users/42/buy \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"INEXISTENTE","quantity":1,"requestId":"demo-invalid-symbol"}'
+```
+
 Saldo insuficiente (WAYNE custa 980 €, acima dos 900 € restantes após os exemplos anteriores):
 
 ```powershell
@@ -368,10 +487,24 @@ curl.exe -i -X POST http://localhost:8001/users/42/buy `
   -d '{"symbol":"WAYNE","quantity":1,"requestId":"demo-insufficient-funds"}'
 ```
 
+Linux/Bash:
+
+```bash
+curl -i -X POST http://localhost:8001/users/42/buy \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"WAYNE","quantity":1,"requestId":"demo-insufficient-funds"}'
+```
+
 Conta inexistente:
 
 ```powershell
 curl.exe -i http://localhost:8001/users/999/portfolio
+```
+
+Linux/Bash:
+
+```bash
+curl -i http://localhost:8001/users/999/portfolio
 ```
 
 Mostra que as respostas de erro têm um código estável (`code`) e formato Problem Details. A operação recusada não altera o saldo nem o histórico.
@@ -386,6 +519,14 @@ curl.exe -s http://localhost:8002/users/42/portfolio
 curl.exe -s http://localhost:8003/users/42/portfolio
 ```
 
+Linux/Bash:
+
+```bash
+curl -s http://localhost:8001/users/42/portfolio
+curl -s http://localhost:8002/users/42/portfolio
+curl -s http://localhost:8003/users/42/portfolio
+```
+
 As respostas devem coincidir depois de uma escrita concluída. A sequência e o histórico são gravados no SQLite local de cada réplica; os volumes são separados no `docker-compose.yml`.
 
 ### Passo 10 — Explicar e inspecionar FIFO-URB
@@ -394,6 +535,14 @@ Segue os logs enquanto fazes outra compra com um novo `requestId`:
 
 ```powershell
 docker compose logs -f shard0-r1 shard0-r2 shard0-r3
+```
+
+Linux: o comando é igual. Para executar os testes no Linux, usa o script Bash do projeto:
+
+```bash
+docker compose logs -f shard0-r1 shard0-r2 shard0-r3
+scripts/mvn.sh test -Dtest=UrbFifoTest
+scripts/mvn.sh test -Dtest=ReliableTcpChannelTest
 ```
 
 Explica o percurso:
@@ -415,6 +564,13 @@ Podes executar os testes que exercitam estes casos:
 .\scripts\mvn.ps1 test "-Dtest=ReliableTcpChannelTest"
 ```
 
+No Linux, usa `scripts/mvn.sh`:
+
+```bash
+scripts/mvn.sh test -Dtest=UrbFifoTest
+scripts/mvn.sh test -Dtest=ReliableTcpChannelTest
+```
+
 `UrbFifoTest` usa um transporte simulado para controlar ordem, perdas e suspeitas. Não é uma demonstração visual de mensagens de rede reais.
 
 ### Passo 11 — Demonstrar eleição do primary
@@ -431,11 +587,21 @@ Start-Sleep -Seconds 15
 docker compose ps -a
 ```
 
+Linux/Bash (Docker Compose é igual; `sleep 15` substitui `Start-Sleep`):
+
+```bash
+docker compose kill -s SIGKILL shard0-r1
+sleep 15
+docker compose ps -a
+```
+
 Consulta a eleição nos nós restantes:
 
 ```powershell
 docker compose exec zk2 zkCli.sh -server localhost:2181
 ```
+
+Linux: o comando é igual. Os comandos digitados no prompt `zkCli` também são iguais.
 
 No prompt:
 
@@ -449,18 +615,60 @@ quit
 
 Com os logs dos dois backups iguais, espera que a réplica 2 vença o desempate e seja publicada como `2:2` (réplica 2, época 2). A réplica 1 deve desaparecer da lista de réplicas ativas. O primary antigo não volta a ser primary automaticamente.
 
-Faz uma leitura através da réplica 3:
+**Para mostrar a sincronização da réplica que regressa**, cria uma entrada nova enquanto a réplica 1 está parada. Envia-a ao novo primary, a réplica 2:
+
+```powershell
+$catchupTrade = @{
+    symbol = 'ACME'
+    quantity = 1
+    requestId = 'apresentacao-reintegracao-42-001'
+} | ConvertTo-Json
+
+Invoke-RestMethod -Method Post `
+    -Uri 'http://localhost:8002/users/42/buy' `
+    -ContentType 'application/json' `
+    -Body $catchupTrade
+```
+
+Linux/Bash:
+
+```bash
+curl -i -X POST http://localhost:8002/users/42/buy \
+  -H 'Content-Type: application/json' \
+  -d '{"symbol":"ACME","quantity":1,"requestId":"apresentacao-reintegracao-42-001"}'
+```
+
+Este pedido é feito quando a réplica 1 está parada. Assim, quando voltar, o seu log fica atrás e tem de pedir ao primary as entradas em falta. Confirma que a compra aparece no histórico através da réplica ativa:
 
 ```powershell
 curl.exe -i http://localhost:8003/users/42/portfolio
+curl.exe -i http://localhost:8003/users/42/trades
 docker compose logs --since 3m shard0-r2 shard0-r3
 ```
 
-Volta a iniciar a réplica antiga e confirma que fica como backup, sem recuperar a liderança:
+Linux/Bash:
+
+```bash
+curl -i http://localhost:8003/users/42/portfolio
+curl -i http://localhost:8003/users/42/trades
+docker compose logs --since 3m shard0-r2 shard0-r3
+```
+
+Agora inicia a réplica antiga. Ela deve atualizar o log antes de voltar a aparecer como ativa, e continua backup, sem recuperar a liderança:
 
 ```powershell
 docker compose start shard0-r1
-Start-Sleep -Seconds 5
+Start-Sleep -Seconds 10
+docker compose logs --since 3m shard0-r1 shard0-r2
+docker compose exec zk1 zkCli.sh -server localhost:2181
+```
+
+Linux/Bash (`sleep 10` substitui `Start-Sleep`):
+
+```bash
+docker compose start shard0-r1
+sleep 10
+docker compose logs --since 3m shard0-r1 shard0-r2
 docker compose exec zk1 zkCli.sh -server localhost:2181
 ```
 
@@ -470,10 +678,12 @@ No prompt:
 get /tfd/shards/0/leader
 get /tfd/shards/0/epoch
 ls /tfd/replicas/0
+get /tfd/shards/0/candidates/1
+get /tfd/shards/0/candidates/2
 quit
 ```
 
-O primary deve continuar na época 2. A réplica que regressa só se volta a anunciar como ativa depois de estar sincronizada com o primary atual.
+O primary deve continuar na época 2. A réplica 1 só volta a aparecer em `/tfd/replicas/0` depois de estar sincronizada; os resumos `candidates/1` e `candidates/2` devem mostrar a mesma sequência final e hashes compatíveis. Nos logs, procura a mensagem de reintegração da réplica 1. Se ainda não aparecer, espera mais alguns segundos e consulta novamente. A API da réplica 1 encaminha as leituras para o primary atual; por isso, usa a lista de réplicas ativas e os resumos do ZooKeeper para mostrar que a reintegração terminou.
 
 ### Passo 12 — Mostrar isolamento entre shards
 
@@ -482,6 +692,13 @@ Com os dois shards ativos, consulta ambas as contas:
 ```powershell
 curl.exe -i http://localhost:8003/users/42/portfolio
 curl.exe -i http://localhost:8013/users/43/portfolio
+```
+
+Linux/Bash:
+
+```bash
+curl -i http://localhost:8003/users/42/portfolio
+curl -i http://localhost:8013/users/43/portfolio
 ```
 
 Explica que as réplicas, logs e falhas são separados por shard. Não mates uma réplica durante a apresentação final sem ter tempo para esperar a expiração da sessão e confirmar o estado.
@@ -540,12 +757,21 @@ Executar todos os testes e a verificação Maven dentro de Docker:
 .\scripts\mvn.ps1 verify
 ```
 
+No Linux/Bash, usa `scripts/mvn.sh`:
+
+```bash
+scripts/mvn.sh test
+scripts/mvn.sh verify
+```
+
 Se o PowerShell bloquear a execução do script:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\mvn.ps1 test
 powershell -ExecutionPolicy Bypass -File scripts\mvn.ps1 verify
 ```
+
+Este bypass é específico do PowerShell. No Linux, executa diretamente `scripts/mvn.sh test` e `scripts/mvn.sh verify` como indicado abaixo.
 
 Executar uma classe específica:
 
@@ -557,6 +783,18 @@ Executar uma classe específica:
 .\scripts\mvn.ps1 test "-Dtest=ZooKeeperPrimaryResolverTest"
 .\scripts\mvn.ps1 test "-Dtest=LogElectionPolicyTest"
 .\scripts\mvn.ps1 test "-Dtest=EntryFailureScenariosTest"
+```
+
+Linux/Bash:
+
+```bash
+scripts/mvn.sh test -Dtest=TradingControllerTest
+scripts/mvn.sh test -Dtest=TradingServiceTest
+scripts/mvn.sh test -Dtest=UrbFifoTest
+scripts/mvn.sh test -Dtest=ReliableTcpChannelTest
+scripts/mvn.sh test -Dtest=ZooKeeperPrimaryResolverTest
+scripts/mvn.sh test -Dtest=LogElectionPolicyTest
+scripts/mvn.sh test -Dtest=EntryFailureScenariosTest
 ```
 
 Os testes cobrem, entre outros aspetos, API e erros, regras de compra/venda, idempotência, entrega FIFO, épocas, eleição por resumo de log, encaminhamento e falhas simuladas. Os testes unitários de falhas não substituem uma demonstração de falhas reais de rede no Compose.
@@ -583,6 +821,13 @@ Isolar e religar no PowerShell:
 $container = docker compose ps -a -q shard0-r1
 docker network disconnect tfd_default $container
 docker network connect --alias shard0-r1 tfd_default $container
+```
+
+Linux/Bash: usa o script do projeto, que já resolve o identificador do contentor e a rede:
+
+```bash
+scripts/falhas.sh isolar shard0-r1
+scripts/falhas.sh religar shard0-r1
 ```
 
 Depois de `pause`, `isolar` ou `matar`, a sessão ZooKeeper pode demorar até ao timeout para expirar. Não interpretes um timeout de pedido como prova de falha. Para ensaiar, usa uma conta do shard que estás a testar e repete pedidos com o mesmo `requestId`.
