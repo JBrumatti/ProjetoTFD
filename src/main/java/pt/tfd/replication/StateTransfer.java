@@ -48,6 +48,7 @@ public class StateTransfer {
         switch (m.type()) {
             case SYNC_REQUEST -> sendLogAfter(m.senderId(), m.sequenceNumber());
             case SYNC_ENTRY   -> fifo.acceptSynced(m.sequenceNumber(), m.trade());
+            default -> throw new IllegalArgumentException("Unexpected value: " + m.type());
         }
     }
 
