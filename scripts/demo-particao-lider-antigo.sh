@@ -17,7 +17,9 @@ isolated=0
 
 latest_election() {
     docker compose logs --since 10m --no-color shard0-r1 shard0-r2 shard0-r3 2>/dev/null |
-        sed -nE 's/.*R[^ ]* ([123]) eleita primary do shard 0 na[^0-9]*([0-9]+).*/\1:\2/p' |
+        sed -nE \
+            -e 's/.*R[^ ]* ([123]) eleita primary do shard 0 na[^0-9]*([0-9]+).*/\1:\2/p' \
+            -e 's/.*Primary inicial do shard 0 publicado na .poca ([0-9]+) \(r.plica ([123])\).*/\2:\1/p' |
         tail -n 1
 }
 
@@ -33,7 +35,7 @@ reconnect_on_exit() {
 echo "A preparar ZooKeeper e replicas do shard 0 (os volumes sao mantidos)..."
 docker compose up -d --build zk1 zk2 zk3 shard0-r1 shard0-r2 shard0-r3
 
-echo "A aguardar a eleicao inicial (ate ${max_wait_seconds}s)..."
+echo "A aguardar a inicializacao ou eleicao do primary (ate ${max_wait_seconds}s)..."
 initial=""
 elapsed=0
 while [[ -z "$initial" && $elapsed -lt $max_wait_seconds ]]; do
