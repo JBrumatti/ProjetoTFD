@@ -393,7 +393,6 @@ public final class ZooKeeperReplicaDirectory implements ReplicaDirectory, SmartL
         if (client.exists(ZooKeeperPaths.leader(shardId), false) != null) {
             return;
         }
-        System.out.println("Morreu o líder");
 
         Stat lastLeaderStat = new Stat();
         int previousLeaderId = Integer.parseInt(new String(
