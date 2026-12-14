@@ -21,8 +21,11 @@ backups_stopped=0
 
 latest_election() {
     docker compose logs --since 10m --no-color shard0-r1 shard0-r2 shard0-r3 2>/dev/null |
-        sed -nE 's/.*R[^ ]* ([123]) eleita primary do shard 0 na[^0-9]*([0-9]+).*/\1:\2/p' |
-        tail -n 1
+        sed -nE '
+            s/.*Primary inicial do shard 0 publicado na época ([0-9]+) \(réplica ([123])\).*/\2:\1/p
+            s/.*Réplica ([123]) eleita primary do shard 0 na época ([0-9]+).*/\1:\2/p
+        ' |
+        sort -t: -k2,2n | tail -n 1
 }
 
 all_replicas_running() {
@@ -48,7 +51,7 @@ recover_backups_on_error() {
 echo "A preparar ZooKeeper e replicas do shard 0 (os volumes sao mantidos)..."
 docker compose up -d --build zk1 zk2 zk3 shard0-r1 shard0-r2 shard0-r3
 
-echo "A aguardar a mensagem da eleicao inicial (ate ${max_wait_seconds}s)..."
+echo "A aguardar a identificacao do primary atual (ate ${max_wait_seconds}s)..."
 observed_leader=""
 elapsed=0
 while [[ -z "$observed_leader" && $elapsed -lt $max_wait_seconds ]]; do
@@ -59,7 +62,7 @@ while [[ -z "$observed_leader" && $elapsed -lt $max_wait_seconds ]]; do
 done
 
 if [[ ! "$observed_leader" =~ ^([123]):([0-9]+)$ ]]; then
-    echo "Erro: nao encontrei uma mensagem de eleicao nos logs ao fim de ${max_wait_seconds}s." >&2
+    echo "Erro: nao encontrei a publicacao inicial nem uma eleicao nos logs ao fim de ${max_wait_seconds}s." >&2
     docker compose ps -a zk1 zk2 zk3 shard0-r1 shard0-r2 shard0-r3 >&2
     docker compose logs --tail=60 --no-color shard0-r1 shard0-r2 shard0-r3 >&2
     exit 1
@@ -140,7 +143,7 @@ docker compose ps shard0-r1 shard0-r2 shard0-r3
 echo
 echo "Mensagens de falha e eleicao nos logs:"
 docker compose logs --since 3m --no-color shard0-r1 shard0-r2 shard0-r3 |
-    grep -E 'Morreu o|eleita primary do shard 0' || true
+    grep -E 'Morreu o|Primary inicial do shard 0 publicado|eleita primary do shard 0' || true
 echo
 echo "O contentor do primary antigo ($primary) fica parado; para o reintegrar:"
 echo "  docker compose start $primary"
